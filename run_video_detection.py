@@ -1,9 +1,11 @@
 from ultralytics import RTDETR
 import cv2
 import numpy as np
-from lane_detection import detect_ego_lane
+from lane_detection import detect_ego_lane, LaneTracker
+from color_hsv import get_traffic_light_color
 from collections import Counter, deque
 import argparse
+import csv
 import datetime
 import hashlib
 import importlib.metadata
@@ -48,26 +50,6 @@ def pick_model(explicit):
     return DEFAULT_MODEL
 
 
-def get_traffic_light_color(frame, box):
-    x1, y1, x2, y2 = map(int, box)
-    x1, y1 = max(0, x1), max(0, y1)
-    x2, y2 = min(frame.shape[1], x2), min(frame.shape[0], y2)
-    crop = frame[y1:y2, x1:x2]
-    if crop.size == 0: return "Unknown"
-    hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
-    lower_red1, upper_red1 = np.array([0, 70, 50]), np.array([10, 255, 255])
-    lower_red2, upper_red2 = np.array([160, 70, 50]), np.array([180, 255, 255])
-    lower_yellow, upper_yellow = np.array([15, 70, 50]), np.array([35, 255, 255])
-    lower_green, upper_green = np.array([40, 70, 50]), np.array([90, 255, 255])
-    mask_red = cv2.bitwise_or(cv2.inRange(hsv, lower_red1, upper_red1), cv2.inRange(hsv, lower_red2, upper_red2))
-    mask_yellow = cv2.inRange(hsv, lower_yellow, upper_yellow)
-    mask_green = cv2.inRange(hsv, lower_green, upper_green)
-    counts = {"Red": cv2.countNonZero(mask_red), "Yellow": cv2.countNonZero(mask_yellow), "Green": cv2.countNonZero(mask_green)}
-    max_color = max(counts, key=counts.get)
-    if counts[max_color] > 5: return max_color
-    return "Unknown"
-
-
 def smoothed_state(readings):
     """Voto majoritário das últimas leituras. "Unknown" também vota, para que uma cor
     antiga não persista quando as leituras novas são desconhecidas. Empate: vence a
@@ -93,6 +75,15 @@ def select_target(lights, lane_center_x, frame_width, max_dist, margin):
     if len(ranked) > 1 and ranked[1][0] - best_dist < margin * frame_width:
         return None, f"ambiguo (IDs {best_id} e {ranked[1][1]})"
     return best_id, "ok"
+
+
+def reference_x(lane_center_x, frame_width, mode):
+    """Posição horizontal usada para escolher o TARGET e de onde ela veio."""
+    if mode in ('lane', 'lane-or-center') and lane_center_x is not None:
+        return lane_center_x, 'faixa'
+    if mode in ('center', 'lane-or-center'):
+        return frame_width / 2, 'centro da imagem'
+    return None, 'nenhuma'
 
 
 def file_sha256(path):
@@ -148,6 +139,13 @@ def main():
     parser.add_argument('--conf', type=float, default=0.3, help='Confiança mínima das detecções')
     parser.add_argument('--lane-roi-bottom', type=float, default=1.0,
                         help='Fração da altura onde termina a busca de faixa (ex.: 0.72 para ignorar o capô/painel)')
+    parser.add_argument('--lane-memory', type=int, default=15,
+                        help='Inferências em que a faixa medida continua valendo (borda única, retenção). 0 = só o quadro atual')
+    parser.add_argument('--target-ref', choices=['lane', 'center', 'lane-or-center'], default='lane',
+                        help="Referência horizontal do alvo: faixa detectada, centro da imagem (câmera centrada) "
+                             "ou faixa com o centro da imagem quando ela não estiver disponível")
+    parser.add_argument('--audit-every', type=int, default=0,
+                        help='Salva 1 a cada N inferências como imagem + linha em CSV para conferência manual do TARGET')
     parser.add_argument('--target-max-dist', type=float, default=0.15,
                         help='Distância horizontal máxima semáforo-faixa para ser TARGET (fração da largura)')
     parser.add_argument('--target-margin', type=float, default=0.05,
@@ -191,7 +189,9 @@ def main():
     frame_count = 0
     inference_count = 0
 
+    lane_tracker = LaneTracker(max_age=args.lane_memory)
     lane_center_x, lane_y, lane_status = None, height // 2 + 50, 'none'
+    ref_x, ref_source = None, 'nenhuma'
     lights = []          # [(box, track_id)] da última inferência
     target_id, target_reason = None, "nenhum semaforo"
 
@@ -200,6 +200,13 @@ def main():
     target_reason_counts = Counter()
     target_state_counts = Counter()
     lights_per_inference = []
+    ref_source_counts = Counter()
+    run_name = os.path.splitext(os.path.basename(args.log))[0] if args.log else \
+        f"{os.path.splitext(os.path.basename(args.video))[0]}_{datetime.datetime.now():%Y%m%d_%H%M%S}"
+    audit_dir, audit_rows = None, []
+    if args.audit_every:
+        audit_dir = os.path.join('resultados', f'auditoria_{run_name}')
+        os.makedirs(audit_dir, exist_ok=True)
     hud_scale = max(1.0, width / 900)
 
     try:
@@ -212,7 +219,8 @@ def main():
             is_inference = frame_count % (args.skip_frames + 1) == 0
 
             if is_inference:
-                lane_center_x, lane_y, lane_status = detect_ego_lane(frame, args.lane_roi_bottom)
+                lane_center_x, lane_y, lane_status = lane_tracker.update(frame, args.lane_roi_bottom)
+                ref_x, ref_source = reference_x(lane_center_x, width, args.target_ref)
 
                 t_inf = time.perf_counter()
                 results = model.track(frame, conf=args.conf, persist=True, tracker="bytetrack.yaml", verbose=False,
@@ -236,10 +244,11 @@ def main():
                 for tid in [t for t, e in state_history.items() if inference_count - e["last_seen"] > TRACK_TTL]:
                     del state_history[tid]
 
-                target_id, target_reason = select_target(lights, lane_center_x, width,
+                target_id, target_reason = select_target(lights, ref_x, width,
                                                          args.target_max_dist, args.target_margin)
                 lights_per_inference.append(len(lights))
                 lane_status_counts[lane_status] += 1
+                ref_source_counts[ref_source] += 1
                 target_reason_counts[target_reason.split(' (')[0]] += 1
                 if target_id is not None:
                     target_state_counts[smoothed_state(state_history[target_id]["readings"])] += 1
@@ -254,17 +263,20 @@ def main():
                 label = f"ID:{track_id} {state}"
                 if track_id == target_id:
                     label = "TARGET " + label
-                    cv2.line(annotated_frame, (int((x1+x2)/2), int(y2)), (lane_center_x, lane_y), (255, 0, 255), 2)
+                    cv2.line(annotated_frame, (int((x1+x2)/2), int(y2)), (int(ref_x), lane_y), (255, 0, 255), 2)
                 cv2.rectangle(annotated_frame, (x1, y1), (x2, y2), color, thickness)
                 cv2.putText(annotated_frame, label, (x1, y1 - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, thickness)
 
-            if lane_center_x is not None:
-                cv2.line(annotated_frame, (lane_center_x, lane_y), (lane_center_x, height), (0, 255, 255), 2)
-                cv2.circle(annotated_frame, (lane_center_x, lane_y), 10, (0, 255, 255), -1)
+            if ref_x is not None:
+                # amarelo = faixa medida neste quadro; laranja = estimada (borda única, retida ou centro da imagem)
+                ref_color = (0, 255, 255) if lane_status == 'ok' and ref_source == 'faixa' else (0, 140, 255)
+                cv2.line(annotated_frame, (int(ref_x), lane_y), (int(ref_x), height), ref_color, 2)
+                cv2.circle(annotated_frame, (int(ref_x), lane_y), 10, ref_color, -1)
 
             frame_times.append(time.perf_counter() - t_frame)
 
             lane_text = {"ok": "detectada", "partial": "parcial (so uma borda) - centro desconhecido",
+                         "one_border": "uma borda + largura lembrada", "held": "retida do quadro anterior",
                          "none": "nao detectada", "invalid": "inconsistente - descartada"}[lane_status]
             if target_id is not None:
                 target_state = smoothed_state(state_history[target_id]["readings"])
@@ -273,7 +285,7 @@ def main():
                 target_text, target_color = f"Alvo: indeterminado - {target_reason}", (0, 165, 255)
             recent = frame_times[-30:]
             hud = [
-                (f"Faixa: {lane_text}", (255, 255, 255) if lane_status == 'ok' else (0, 165, 255)),
+                (f"Faixa: {lane_text} | ref: {ref_source}", (255, 255, 255) if lane_status == 'ok' else (0, 165, 255)),
                 (target_text, target_color),
                 (f"Proc: {len(recent) / sum(recent):.1f} FPS (video {fps:.0f}) | {args.device}, imgsz {args.imgsz}", (255, 255, 255)),
                 ("Inferencia neste quadro" if is_inference else "Quadro pulado: deteccao anterior", (180, 180, 180)),
@@ -282,6 +294,19 @@ def main():
 
             if out_video is not None:
                 out_video.write(annotated_frame)
+
+            if audit_dir and is_inference and (inference_count - 1) % args.audit_every == 0:
+                img_name = f"q{frame_count:05d}.jpg"
+                cv2.imwrite(os.path.join(audit_dir, img_name), annotated_frame)
+                audit_rows.append({
+                    "imagem": img_name, "quadro": frame_count, "semaforos": len(lights),
+                    "faixa": lane_status, "referencia": ref_source,
+                    "alvo_id": "" if target_id is None else target_id, "motivo": target_reason,
+                    "cor_alvo": smoothed_state(state_history[target_id]["readings"]) if target_id is not None else "",
+                    # preenchido à mão: s = alvo e cor certos; c = alvo certo, cor errada; n = alvo errado;
+                    # f = deveria ter alvo e ficou indeterminado; v = indeterminado e não havia alvo (certo)
+                    "conferencia": "",
+                })
 
             if not args.no_display:
                 display_frame = cv2.resize(annotated_frame, (0, 0), fx=args.display_scale, fy=args.display_scale)
@@ -315,8 +340,14 @@ def main():
               f"quadro médio {frame_stats['mean_ms']} ms, p95 {frame_stats['p95_ms']} ms | "
               f"inferência média {timing_stats(inference_times)['mean_ms']} ms")
 
-    log_path = args.log or os.path.join(
-        'resultados', f"{os.path.splitext(os.path.basename(args.video))[0]}_{datetime.datetime.now():%Y%m%d_%H%M%S}.json")
+    if audit_rows:
+        with open(os.path.join(audit_dir, 'conferencia.csv'), 'w', newline='') as fh:
+            writer = csv.DictWriter(fh, fieldnames=list(audit_rows[0]))
+            writer.writeheader()
+            writer.writerows(audit_rows)
+        print(f"🔎 {len(audit_rows)} quadros para conferência em {audit_dir}/ (preencha a coluna 'conferencia')")
+
+    log_path = args.log or os.path.join('resultados', f"{run_name}.json")
     os.makedirs(os.path.dirname(log_path) or '.', exist_ok=True)
     run_log = {
         "timestamp": datetime.datetime.now().isoformat(timespec='seconds'),
@@ -337,6 +368,7 @@ def main():
         },
         "per_inference_counts": {
             "lane_status": dict(lane_status_counts),
+            "target_reference": dict(ref_source_counts),
             "target_reason": dict(target_reason_counts),
             "target_state": dict(target_state_counts),
         },
