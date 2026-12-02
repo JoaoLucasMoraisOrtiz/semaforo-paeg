@@ -1,23 +1,44 @@
+"""Ajuste fino (fine-tuning) do RT-DETR-L pré-treinado no COCO para as cores do LISA.
+
+O modelo parte dos pesos do COCO (já sabe o que é um semáforo) e aprende a separar
+Green/Red/Yellow. A validação usa clipes inteiros fora do treino (ver o conversor), e o
+teste (daySequence/nightSequence) não é usado aqui: ele só entra no evaluate.py, uma vez.
+
+Exemplos:
+  python train_detection.py                          # GPU 0, 20 épocas
+  python train_detection.py --epochs 3 --fraction 0.1 --device cpu   # teste rápido do fluxo
+"""
+import argparse
+
 from ultralytics import RTDETR
 
-def train():
-    # RT-DETR: Real-Time Detection Transformer
-    # Escolhemos o modelo 'rtdetr-l' (large) ou 'rtdetr-x' pré-treinado
-    # O arquivo .pt será baixado automaticamente na primeira vez
-    model = RTDETR('rtdetr-l.pt') 
-    
-    print("Iniciando treinamento do Transformer de Detecção...")
-    
-    # Treinar
+
+def main():
+    p = argparse.ArgumentParser(description="Fine-tuning do RT-DETR no LISA")
+    p.add_argument("--data", default="data/detection_dataset/data.yaml")
+    p.add_argument("--weights", default="rtdetr-l.pt", help="Pesos iniciais (COCO); baixados na 1ª vez")
+    p.add_argument("--epochs", type=int, default=20)
+    p.add_argument("--patience", type=int, default=5, help="Para se a validação não melhorar por N épocas")
+    p.add_argument("--imgsz", type=int, default=640)
+    p.add_argument("--batch", type=int, default=8)
+    p.add_argument("--device", default="0", help="'0' para a 1ª GPU, 'cpu' sem GPU")
+    p.add_argument("--fraction", type=float, default=1.0, help="Fração do treino usada (teste rápido)")
+    p.add_argument("--project", default="runs/detect")
+    p.add_argument("--name", default="train")
+    p.add_argument("--seed", type=int, default=0)
+    args = p.parse_args()
+
+    model = RTDETR(args.weights)
     model.train(
-        data='data/detection_dataset/data.yaml', # O arquivo criado pelo passo anterior
-        epochs=10,
-        imgsz=640,
-        batch=8,
-        device=0 # Use 0 para GPU ou 'cpu'
+        data=args.data, epochs=args.epochs, patience=args.patience, imgsz=args.imgsz, batch=args.batch,
+        device=args.device, fraction=args.fraction, project=args.project, name=args.name,
+        exist_ok=True, seed=args.seed, deterministic=True,
+        # Aumentos de dados padrão mantidos: o espelhamento não muda a cor (setas viram a
+        # mesma classe) e a variação de matiz padrão é pequena (hsv_h=0.015), então não
+        # transforma vermelho em amarelo.
     )
-    
-    print("Treino finalizado!")
+    print(f"Treino finalizado. Pesos: {args.project}/{args.name}/weights/best.pt")
+
 
 if __name__ == "__main__":
-    train()
+    main()
