@@ -28,13 +28,13 @@ Este documento detalha as três principais frentes de melhoria arquitetural impl
 
 ---
 
-## Ponto 3: Otimização Extrema para Hardware Embarcado (Edge CPU)
+## Ponto 3: Otimização para CPU (hardware embarcado)
 
 **O Problema:** Modelos arquitetura Transformer (como o RT-DETR-L, com mais de 30 milhões de parâmetros) são insustentáveis para rodar a 30 FPS em processadores de prateleira (CPU) dentro de um carro autônomo sem aceleração de hardware massiva.
 
 **A Solução Implementada:**
 - **Compilação Estática (OpenVINO / ONNX):** Desenvolvemos o módulo `export_model.py`, capaz de "congelar" e converter os gráficos computacionais do PyTorch para a *Engine* OpenVINO. 
-- **Quantização INT8:** A precisão dos pesos decimais foi reduzida de 32 bits (FP32) para 8 bits (INT8), o que corta pela metade o consumo de memória RAM/Cache e acelera enormemente a CPU.
-- **Frame Skipping Inteligente:** Adicionamos parâmetros de escalabilidade no script `run_video_detection.py`. Ao utilizar `--skip-frames 2`, a Inteligência Artificial é executada apenas em 10 frames por segundo, reduzindo a carga térmica da CPU, enquanto um sistema de Cache Visual projeta os dados anteriores na tela, mantendo a experiência do usuário perfeitamente suave e fluida.
+- **Quantização INT8:** A precisão dos pesos decimais foi reduzida de 32 bits (FP32) para 8 bits (INT8), o que reduz os pesos a cerca de ¼ do tamanho. Com a calibração padrão (imagens do COCO), porém, o modelo INT8 não detectou nenhum semáforo; a calibração com imagens do LISA está em teste (ver `docs/avaliacao.md`).
+- **Frame Skipping Inteligente:** Adicionamos parâmetros de escalabilidade no script `run_video_detection.py`. Ao utilizar `--skip-frames 2`, a Inteligência Artificial é executada apenas em 10 frames por segundo, reduzindo a carga da CPU, enquanto os quadros pulados reaproveitam as detecções anteriores. Medido no Ryzen 7 5700G (registros em `resultados/`), a melhor configuração com detecções (OpenVINO FP32, 640, `--skip-frames 1`) processa 7,7 quadros por segundo, abaixo dos 30 do vídeo: o sistema ainda não roda em tempo real em CPU.
 - **Escalabilidade de Resolução e Renderização:** Adicionamos suporte a `--imgsz` (redimensionamento do tensor base para 320/480/640) e `--save` para facilitar a documentação acadêmica e o debug dos dados gerados.
 - **Boilerplate C++:** Como visão de longo prazo, construímos e provisionamos a pasta `cpp_runner`, um esqueleto nativo em `C++` usando `OpenCV DNN` para importar o modelo otimizado sem depender do interpretador Python.

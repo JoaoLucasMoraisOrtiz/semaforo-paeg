@@ -6,6 +6,7 @@
 > |---|---|---|
 > | **Base do projeto** (pré-existente) | Igor Gonçalves ([@Bolodarie](https://github.com/Bolodarie/traffic-lights-pro)) | os 9 primeiros commits, de 04/12/2025 |
 > | **Melhorias e continuidade** (trabalho avaliado) | João Lucas Morais Ortiz | commits de 2026 em diante |
+> | **Avaliação, correção do dataset e alvo** (dez/2026) | Rebeca ([@rebecaruivo](https://github.com/rebecaruivo)) | ver [Revisão de dezembro de 2026](#-revisão-de-dezembro-de-2026-avaliação) |
 >
 > Detalhes na seção [Contribuições de João Lucas Morais Ortiz](#-contribuições-de-joão-lucas-morais-ortiz) no fim deste arquivo.
 
@@ -13,7 +14,7 @@
 
 Este projeto implementa um sistema de detecção e classificação de semáforos em tempo real utilizando **Deep Learning** e **Computer Vision**. 
 
-Diferente de abordagens clássicas de classificação (que apenas dizem a cor de uma imagem recortada), este projeto utiliza um **Vision Transformer (RT-DETR)** para localizar múltiplos semáforos na cena completa e identificar seus estados (Verde, Vermelho, Amarelo, Off) simultaneamente.
+Diferente de abordagens clássicas de classificação (que apenas dizem a cor de uma imagem recortada), este projeto utiliza um **Vision Transformer (RT-DETR)** para localizar múltiplos semáforos na cena completa e identificar seus estados (Verde, Vermelho, Amarelo) simultaneamente.
 
 ## 🎯 Objetivo
 O projeto foi desenvolvido como parte de um estudo prático sobre **Transformers Visuais**, migrando de arquiteturas CNN tradicionais (como ResNet) para modelos de detecção de objetos de última geração (SOTA).
@@ -115,3 +116,24 @@ python export_model.py --format openvino --imgsz 640   # opcional: ~29% mais rá
 python run_video_detection.py --video seu_video.mp4 --skip-frames 1 --save
 # cada execução grava um registro em resultados/<video>_<data>.json
 ```
+Avaliação com gabarito (teste do LISA) e treino: ver [`docs/roteiro-execucao.md`](docs/roteiro-execucao.md).
+
+---
+
+## 🧪 Revisão de dezembro de 2026: avaliação
+
+Até aqui o projeto media **velocidade**, mas não **acerto**: nenhuma demo tinha gabarito, e todas usaram o modelo
+pré-treinado no COCO (classe genérica `traffic light`, cor por HSV). Esta revisão cria a régua e corrige o dataset.
+Metodologia completa e resultados: [`docs/avaliacao.md`](docs/avaliacao.md). Passo a passo para rodar: [`docs/roteiro-execucao.md`](docs/roteiro-execucao.md).
+
+| Arquivo | Situação | O que faz |
+|---|---|---|
+| `convert_lisa_to_detection.py` | **reescrito** | Só caixas BOX (antes misturava BOX e BULB, duas caixas por semáforo); separação **por clipe** (antes aleatória por quadro, com quadros quase idênticos no treino e na validação); sequências oficiais de teste do LISA (`daySequence1/2`, `nightSequence1/2`) só no teste, separadas em dia e noite; `--stride`; `manifest.json` com as contagens. |
+| `evaluate.py`, `eval_metrics.py` | **novos** | Avaliação no teste do LISA: AP50 de detecção, mAP50 por cor, precisão/recall e acerto de cor no ponto de operação do vídeo, recall por tamanho, tempo por imagem. Compara modelos nas mesmas imagens. |
+| `train_detection.py` | **alterado** | Parâmetros por linha de comando (épocas, parada antecipada, fração, dispositivo, semente). |
+| `notebooks/treino_avaliacao_colab.ipynb` | **novo** | Download do LISA, conversão, treino e avaliação numa GPU do Google Colab. |
+| `lane_detection.py` | **alterado** | `LaneTracker`: memória da faixa (borda única + largura lembrada; retenção por até N inferências), sempre com status próprio. Compatível com OpenCV 5. |
+| `run_video_detection.py` | **alterado** | `--lane-memory`, `--target-ref` (faixa, centro da imagem ou faixa com centro como reserva) e `--audit-every` (quadros + CSV para conferir o TARGET à mão). |
+| `color_hsv.py` | **novo** | Cor por HSV separada do script de vídeo (mesmo resultado, verificado), para ser usada também na avaliação. |
+| `resumir_conferencia.py` | **novo** | Precisão e cobertura do TARGET a partir da conferência manual. |
+| `tests/` | **novo** | Testes das métricas, da cor e da memória da faixa (`python -m pytest tests`). |
