@@ -1,83 +1,72 @@
-# Roteiro de execução (quinta e sexta)
+# Roteiro de execução (quinta 03/12 e sexta 04/12)
 
-Três frentes que andam em paralelo. Os nomes são sugestão; troquem à vontade.
+Daqui em diante, uma pessoa só. Tudo o que precisa de modelo roda no Kaggle (GPU e CPU); no computador
+pessoal fica só olhar imagens, preencher planilhas e escrever. O vídeo noturno das primeiras demos sai do
+plano: o sistema completo passa a ser testado nas sequências de teste do LISA, que são horizontais, de dia
+e de noite, têm faixas pintadas e não entram no treino.
 
-| Frente | Quem (sugestão) | Precisa de | Quando |
-|---|---|---|---|
-| A. Treino e avaliação na GPU | Rebeca | conta Google (Colab) e token do Kaggle | quinta cedo (o treino leva ~2 h) |
-| B. CPU de referência e vídeo | João | o PC das medições (Ryzen 7 5700G) e o vídeo original | quinta e sexta |
-| C. Conferência e documentação | Igor | só olhar imagens e preencher tabelas | quinta à tarde e sexta |
+Já feito em 02/12: treino no Kaggle e avaliação no teste do LISA em GPU (`docs/avaliacao.md`, seção 3).
 
-## Frente A: Colab
+## Quinta de manhã
 
-1. Abrir `notebooks/treino_avaliacao_colab.ipynb` no Colab (*Arquivo → Abrir notebook → GitHub*), GPU T4.
-2. Rodar as células em ordem. Conferir o resumo do conversor: as quatro divisões com imagens e as três cores.
-3. Treino: `--epochs 20 --patience 5`. Se o Colab cair, usar a célula de retomada.
-4. Avaliação: gera `avaliacao_coco_hsv.json`, `avaliacao_lisa.json` e `avaliacao_lisa_caixa_hsv_cor.json` no Drive.
-5. Mandar para o grupo: `best.pt`, `results.png`, `manifest.json` e os três JSONs.
+**1. Publicar o código novo (10 min).** O Kaggle clona o repositório, então os commits novos precisam estar
+no GitHub. Duas opções:
+- pedir ao dono do repositório acesso de colaboradora (*Settings → Collaborators*) e dar `git am` + `git push`;
+- ou fazer um fork, aplicar os patches nele e apontar a variável `REPO` do notebook para o fork.
 
-**Feito em 02/12** (Kaggle, 2× T4): números em `docs/avaliacao.md`. Extras para quinta, na mesma GPU, se der tempo
-(depois de `git pull` para pegar o `inspecionar_erros.py`):
-```bash
-# 1. os falsos positivos do dia são erros ou semáforos sem anotação? (gera pranchas de recortes)
-python inspecionar_erros.py --model runs/detect/train/weights/best.pt --name lisa --split test_day --device 0
-python inspecionar_erros.py --model runs/detect/train/weights/best.pt --name lisa --split test_night --device 0
-# 2. o mesmo modelo enxergando a imagem maior: ajuda nos semáforos pequenos?
-python evaluate.py --model runs/detect/train/weights/best.pt --name lisa_inferencia_960 --imgsz 960 --device 0
-```
-Nas pranchas de falsos positivos do dia, contar quantos recortes são semáforos de verdade (sem anotação no LISA)
-e anotar em `docs/avaliacao.md`, item 5 da leitura.
+**2. Rodar `notebooks/kaggle_parte2.ipynb` (~2 h, quase tudo sem acompanhar).** Antes: GPU T4 x2, Internet
+ligada, dataset do LISA como entrada e um dataset novo com o `best.pt` de ontem. O notebook:
+1. converte o LISA com os mesmos parâmetros (mesmas imagens de teste);
+2. gera recortes dos erros do detector (dia e noite);
+3. avalia o mesmo modelo com a imagem de entrada em 960;
+4. exporta para OpenVINO FP32 e INT8 (calibrado no LISA) e mede acerto e tempo em CPU, todas as versões na
+   mesma máquina;
+5. transforma `daySequence1` e `nightSequence1` em vídeos e roda o sistema completo nos três modos do TARGET,
+   guardando ~30 quadros por execução;
+6. embaralha os quadros para a conferência às cegas e empacota tudo em `parte2.zip`.
 
-## Frente B: PC do João
+Se uma célula falhar, copie o erro e me mande; o resto do notebook não depende das partes 3 e 4.
 
-Quinta (não depende do treino):
-```bash
-git pull
-pip install -r requirements.txt
-pip install pytest && python -m pytest tests   # 13 testes devem passar
+## Quinta à tarde
 
-# três modos do TARGET no vídeo original, com amostra para conferência (cada um ~2 min)
-python run_video_detection.py --video ~/Downloads/videCarr.mp4 --model rtdetr-l_openvino_model_640 \
-  --no-display --skip-frames 1 --lane-roi-bottom 0.72 --lane-memory 0 --audit-every 15 --log resultados/alvo_A.json
-python run_video_detection.py --video ~/Downloads/videCarr.mp4 --model rtdetr-l_openvino_model_640 \
-  --no-display --skip-frames 1 --lane-roi-bottom 0.72 --lane-memory 15 --audit-every 15 --log resultados/alvo_B.json
-python run_video_detection.py --video ~/Downloads/videCarr.mp4 --model rtdetr-l_openvino_model_640 \
-  --no-display --skip-frames 1 --lane-roi-bottom 0.72 --lane-memory 15 --target-ref lane-or-center \
-  --audit-every 15 --log resultados/alvo_C.json
-```
-Mandar as pastas `resultados/auditoria_alvo_A`, `_B` e `_C` para a frente C **sem dizer qual é qual**
-(A = memória 0, B = memória 15, C = faixa ou centro). Guardar a correspondência.
+**3. Pranchas de erros (30 min).** Em `resultados/erros_lisa_test_day/falsos_positivos_*.jpg`, contar quantos
+recortes vermelhos são semáforos de verdade (sem anotação no LISA) e quantos são outra coisa (lanterna de carro,
+placa, poste). Anotar as duas contagens. Repetir na noite. Nos `perdidos_*`, anotar o padrão (pequenos, de
+lado, apagados, encobertos).
 
-Sexta (depois do `best.pt`), com o dataset convertido nesta máquina (`python convert_lisa_to_detection.py --test-stride 3`):
-```bash
-mkdir -p runs/detect/train/weights && cp best.pt runs/detect/train/weights/
-python export_model.py --weights runs/detect/train/weights/best.pt --format openvino --imgsz 640
-python export_model.py --weights runs/detect/train/weights/best.pt --format openvino --imgsz 640 \
-  --int8 --data data/detection_dataset/data.yaml          # calibração com imagens do LISA
-# tempo e acerto em CPU, todos na mesma máquina (--every 5 para caber no tempo)
-python evaluate.py --model rtdetr-l_openvino_model_640 --name cpu_coco_hsv --every 5
-python evaluate.py --model runs/detect/train/weights/best_openvino_model --name cpu_lisa_openvino_fp32 --every 5
-python evaluate.py --model runs/detect/train/weights/best_int8_openvino_model --name cpu_lisa_openvino_int8 --every 5
-# vídeo final com o modelo do LISA (a escolha automática já prefere ele)
-python run_video_detection.py --video ~/Downloads/videCarr.mp4 --no-display --skip-frames 1 \
-  --lane-roi-bottom 0.72 --save --output demos/demo_lisa.mp4 --log resultados/demo_lisa.json
-```
-O nome exato da pasta INT8 aparece no fim da exportação; usar o que for impresso.
-Se o INT8 voltar a zerar as detecções, registrar isso: é um resultado (a quantização padrão não serve para
-o RT-DETR), e o FP32 fica como versão recomendada.
+**4. Conferência às cegas do TARGET (~1 h para ~180 imagens).** Em `resultados/conferencia_cega/`, abrir as
+imagens em ordem e preencher a coluna `conferencia` de `conferencia.csv`, um código por linha:
 
-## Frente C: conferência e documentação
+| Código | Quando usar |
+|---|---|
+| `s` | o TARGET marcado é o semáforo da faixa do carro, com a cor certa |
+| `c` | TARGET certo, cor errada |
+| `n` | TARGET errado (é o semáforo de outra faixa ou outra via) |
+| `f` | havia um semáforo para a faixa do carro e nenhum foi marcado como TARGET |
+| `v` | nenhum TARGET e de fato não havia semáforo para a faixa do carro |
 
-1. Para cada pasta de auditoria, abrir as imagens em ordem e preencher a coluna `conferencia` do
-   `conferencia.csv` com um código por linha: `s`, `c`, `n`, `f` ou `v` (significados em `docs/avaliacao.md`, seção 4).
-2. `python resumir_conferencia.py resultados/auditoria_alvo_*/conferencia.csv`
-3. Preencher as tabelas de `docs/avaliacao.md` (seções 3 e 4) com os JSONs e o resumo.
-4. Escrever as conclusões em 3 a 5 frases: o ajuste fino ajudou? Dia contra noite? Qual modo do TARGET fica?
-   Quanto o INT8 custa?
+Não abrir `chave.csv` antes de terminar. Depois: `python conferencia_cega.py resumir resultados/conferencia_cega`
+(só precisa de Python; roda no computador pessoal).
 
-## O que fica pronto na sexta
+**5. Mandar para o Claude:** os JSONs de `resultados/` (avaliacao_*, alvo_*), as contagens do passo 3 e a saída
+do passo 4.
 
-- Detector avaliado com gabarito, dia e noite, COCO + HSV contra modelo ajustado.
-- Tabela de acerto × tempo em CPU para as versões exportadas.
-- TARGET conferido em três modos, com a escolha justificada.
-- Documentação sem afirmações que os números não sustentam.
+## Sexta
+
+**6. Documentação final.** Com os números, preencher as tabelas restantes de `docs/avaliacao.md` (CPU e TARGET),
+escrever as conclusões e um resumo de resultados no topo do README (o que o sistema faz, o quanto acerta, em que
+condições, o que falta).
+
+**7. Escolher o modo padrão do TARGET** pelo resultado da conferência e deixá-lo como padrão em
+`run_video_detection.py`. Atualizar o modelo padrão para a versão exportada que tiver o melhor equilíbrio entre
+acerto e tempo.
+
+**8. Fechar:** commit, push, conferir no GitHub se o README e os documentos aparecem certos e se os vídeos de
+demonstração novos (`videos/*_B.mp4`) estão no lugar indicado (vídeos grandes: subir no Drive ou YouTube e pôr o
+link no README, em vez de versionar).
+
+## Se faltar tempo, nesta ordem de prioridade
+
+1. Passos 2, 4 e 6 (são os que respondem "o sistema funciona?").
+2. Passo 3 (explica o resultado de dia contra noite).
+3. Imagem em 960 e INT8 (melhorias; se o INT8 zerar de novo, registrar e seguir com FP32).

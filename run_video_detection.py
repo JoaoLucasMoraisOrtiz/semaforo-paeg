@@ -77,6 +77,22 @@ def select_target(lights, lane_center_x, frame_width, max_dist, margin):
     return best_id, "ok"
 
 
+def draw_lights(img, lights, state_history, target_id, ref_x, lane_y):
+    """Desenha as caixas com ID e cor; o TARGET em destaque. Com ref_x, liga o TARGET à referência."""
+    for box, track_id in lights:
+        x1, y1, x2, y2 = map(int, box)
+        state = smoothed_state(state_history[track_id]["readings"])
+        color = STATE_COLORS[state]
+        thickness = 4 if track_id == target_id else 2
+        label = f"ID:{track_id} {state}"
+        if track_id == target_id:
+            label = "TARGET " + label
+            if ref_x is not None:
+                cv2.line(img, (int((x1 + x2) / 2), int(y2)), (int(ref_x), lane_y), (255, 0, 255), 2)
+        cv2.rectangle(img, (x1, y1), (x2, y2), color, thickness)
+        cv2.putText(img, label, (x1, max(12, y1 - 10)), cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, thickness)
+
+
 def reference_x(lane_center_x, frame_width, mode):
     """Posição horizontal usada para escolher o TARGET e de onde ela veio."""
     if mode in ('lane', 'lane-or-center') and lane_center_x is not None:
@@ -255,17 +271,7 @@ def main():
                 inference_count += 1
 
             annotated_frame = frame.copy()
-            for box, track_id in lights:
-                x1, y1, x2, y2 = map(int, box)
-                state = smoothed_state(state_history[track_id]["readings"])
-                color = STATE_COLORS[state]
-                thickness = 4 if track_id == target_id else 2
-                label = f"ID:{track_id} {state}"
-                if track_id == target_id:
-                    label = "TARGET " + label
-                    cv2.line(annotated_frame, (int((x1+x2)/2), int(y2)), (int(ref_x), lane_y), (255, 0, 255), 2)
-                cv2.rectangle(annotated_frame, (x1, y1), (x2, y2), color, thickness)
-                cv2.putText(annotated_frame, label, (x1, y1 - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, thickness)
+            draw_lights(annotated_frame, lights, state_history, target_id, ref_x, lane_y)
 
             if ref_x is not None:
                 # amarelo = faixa medida neste quadro; laranja = estimada (borda única, retida ou centro da imagem)
@@ -297,7 +303,11 @@ def main():
 
             if audit_dir and is_inference and (inference_count - 1) % args.audit_every == 0:
                 img_name = f"q{frame_count:05d}.jpg"
-                cv2.imwrite(os.path.join(audit_dir, img_name), annotated_frame)
+                # Imagem "limpa" para a conferência: só as caixas e o TARGET, sem o painel nem a linha
+                # de referência, para quem confere não saber qual modo de --target-ref gerou o quadro.
+                audit_frame = frame.copy()
+                draw_lights(audit_frame, lights, state_history, target_id, None, None)
+                cv2.imwrite(os.path.join(audit_dir, img_name), audit_frame)
                 audit_rows.append({
                     "imagem": img_name, "quadro": frame_count, "semaforos": len(lights),
                     "faixa": lane_status, "referencia": ref_source,
