@@ -1,0 +1,113 @@
+{
+  "timestamp": "2026-12-03T18:08:15",
+  "command": "python evaluate.py --model runs/detect/train/weights/best_int8_openvino_model --name cpu_lisa_openvino_int8 --device cpu --every 10",
+  "args": {
+    "model": "runs/detect/train/weights/best_int8_openvino_model",
+    "name": "cpu_lisa_openvino_int8",
+    "data": "data/detection_dataset",
+    "splits": "test_day,test_night",
+    "color": "auto",
+    "imgsz": 640,
+    "device": "cpu",
+    "conf_op": 0.3,
+    "iou": 0.5,
+    "max_images": 0,
+    "every": 10,
+    "out": "resultados"
+  },
+  "model_classes": {
+    "0": "Green",
+    "1": "Red",
+    "2": "Yellow"
+  },
+  "color_source": "modelo",
+  "splits": {
+    "test_day": {
+      "images": 250,
+      "gt_boxes": 604,
+      "gt_by_color": {
+        "Red": 327,
+        "Green": 261,
+        "Yellow": 16
+      },
+      "ap50_detection_any_color": 0.3926624896966936,
+      "ap50_by_color": {
+        "Green": 0.4283155448833311,
+        "Red": 0.3706206428215338,
+        "Yellow": 0.49560567552428386
+      },
+      "map50_color": 0.43151395440971624,
+      "operating_point": {
+        "conf": 0.3,
+        "precision": 0.37948717948717947,
+        "recall": 0.6125827814569537,
+        "color_accuracy_on_matched": 1.0,
+        "end_to_end_recall": 0.6125827814569537,
+        "recall_by_size": {
+          "pequeno (<20 px)": 0.4253731343283582,
+          "medio (20-40 px)": 0.6433333333333333,
+          "grande (>=40 px)": 0.7058823529411765
+        },
+        "gt_by_size": {
+          "pequeno (<20 px)": 134,
+          "medio (20-40 px)": 300,
+          "grande (>=40 px)": 170
+        },
+        "confusion_real_x_pred": {
+          "Green->Green": 167,
+          "Red->Red": 195,
+          "Yellow->Yellow": 8
+        }
+      },
+      "latency_ms": {
+        "mean": 377.6,
+        "p50": 374.9,
+        "p95": 410.8
+      }
+    },
+    "test_night": {
+      "images": 360,
+      "gt_boxes": 1308,
+      "gt_by_color": {
+        "Green": 573,
+        "Red": 699,
+        "Yellow": 36
+      },
+      "ap50_detection_any_color": 0.4707579462822098,
+      "ap50_by_color": {
+        "Green": 0.489915464025184,
+        "Red": 0.4883283743080642,
+        "Yellow": 0.2962898147017428
+      },
+      "map50_color": 0.42484455101166363,
+      "operating_point": {
+        "conf": 0.3,
+        "precision": 0.4810776138550353,
+        "recall": 0.573394495412844,
+        "color_accuracy_on_matched": 0.9986666666666667,
+        "end_to_end_recall": 0.5726299694189603,
+        "recall_by_size": {
+          "pequeno (<20 px)": 0.3341902313624679,
+          "medio (20-40 px)": 0.5516528925619835,
+          "grande (>=40 px)": 0.8114942528735632
+        },
+        "gt_by_size": {
+          "pequeno (<20 px)": 389,
+          "medio (20-40 px)": 484,
+          "grande (>=40 px)": 435
+        },
+        "confusion_real_x_pred": {
+          "Green->Green": 302,
+          "Red->Red": 438,
+          "Yellow->Red": 1,
+          "Yellow->Yellow": 9
+        }
+      },
+      "latency_ms": {
+        "mean": 382.3,
+        "p50": 379.0,
+        "p95": 408.6
+      }
+    }
+  }
+}

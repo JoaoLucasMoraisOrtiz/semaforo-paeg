@@ -1,0 +1,196 @@
+{
+  "timestamp": "2026-12-03T17:50:35",
+  "command": "python evaluate.py --model rtdetr-l_openvino_model --name cpu_coco_openvino_fp32 --device cpu --every 10",
+  "args": {
+    "model": "rtdetr-l_openvino_model",
+    "name": "cpu_coco_openvino_fp32",
+    "data": "data/detection_dataset",
+    "splits": "test_day,test_night",
+    "color": "auto",
+    "imgsz": 640,
+    "device": "cpu",
+    "conf_op": 0.3,
+    "iou": 0.5,
+    "max_images": 0,
+    "every": 10,
+    "out": "resultados"
+  },
+  "model_classes": {
+    "0": "person",
+    "1": "bicycle",
+    "2": "car",
+    "3": "motorcycle",
+    "4": "airplane",
+    "5": "bus",
+    "6": "train",
+    "7": "truck",
+    "8": "boat",
+    "9": "traffic light",
+    "10": "fire hydrant",
+    "11": "stop sign",
+    "12": "parking meter",
+    "13": "bench",
+    "14": "bird",
+    "15": "cat",
+    "16": "dog",
+    "17": "horse",
+    "18": "sheep",
+    "19": "cow",
+    "20": "elephant",
+    "21": "bear",
+    "22": "zebra",
+    "23": "giraffe",
+    "24": "backpack",
+    "25": "umbrella",
+    "26": "handbag",
+    "27": "tie",
+    "28": "suitcase",
+    "29": "frisbee",
+    "30": "skis",
+    "31": "snowboard",
+    "32": "sports ball",
+    "33": "kite",
+    "34": "baseball bat",
+    "35": "baseball glove",
+    "36": "skateboard",
+    "37": "surfboard",
+    "38": "tennis racket",
+    "39": "bottle",
+    "40": "wine glass",
+    "41": "cup",
+    "42": "fork",
+    "43": "knife",
+    "44": "spoon",
+    "45": "bowl",
+    "46": "banana",
+    "47": "apple",
+    "48": "sandwich",
+    "49": "orange",
+    "50": "broccoli",
+    "51": "carrot",
+    "52": "hot dog",
+    "53": "pizza",
+    "54": "donut",
+    "55": "cake",
+    "56": "chair",
+    "57": "couch",
+    "58": "potted plant",
+    "59": "bed",
+    "60": "dining table",
+    "61": "toilet",
+    "62": "tv",
+    "63": "laptop",
+    "64": "mouse",
+    "65": "remote",
+    "66": "keyboard",
+    "67": "cell phone",
+    "68": "microwave",
+    "69": "oven",
+    "70": "toaster",
+    "71": "sink",
+    "72": "refrigerator",
+    "73": "book",
+    "74": "clock",
+    "75": "vase",
+    "76": "scissors",
+    "77": "teddy bear",
+    "78": "hair drier",
+    "79": "toothbrush"
+  },
+  "color_source": "hsv",
+  "splits": {
+    "test_day": {
+      "images": 250,
+      "gt_boxes": 604,
+      "gt_by_color": {
+        "Red": 327,
+        "Green": 261,
+        "Yellow": 16
+      },
+      "ap50_detection_any_color": 0.25965515825732954,
+      "ap50_by_color": {
+        "Green": 0.18038348481173005,
+        "Red": 0.44773238625054723,
+        "Yellow": 0.26322613075330464
+      },
+      "map50_color": 0.297114000605194,
+      "operating_point": {
+        "conf": 0.3,
+        "precision": 0.2330300909727082,
+        "recall": 0.5513245033112583,
+        "color_accuracy_on_matched": 0.7597597597597597,
+        "end_to_end_recall": 0.41887417218543044,
+        "recall_by_size": {
+          "pequeno (<20 px)": 0.2835820895522388,
+          "medio (20-40 px)": 0.6133333333333333,
+          "grande (>=40 px)": 0.6529411764705882
+        },
+        "gt_by_size": {
+          "pequeno (<20 px)": 134,
+          "medio (20-40 px)": 300,
+          "grande (>=40 px)": 170
+        },
+        "confusion_real_x_pred": {
+          "Green->Green": 61,
+          "Green->Red": 3,
+          "Green->Unknown": 70,
+          "Red->Red": 188,
+          "Red->Unknown": 3,
+          "Yellow->Red": 4,
+          "Yellow->Yellow": 4
+        }
+      },
+      "latency_ms": {
+        "mean": 468.6,
+        "p50": 465.8,
+        "p95": 498.1
+      }
+    },
+    "test_night": {
+      "images": 360,
+      "gt_boxes": 1308,
+      "gt_by_color": {
+        "Green": 573,
+        "Red": 699,
+        "Yellow": 36
+      },
+      "ap50_detection_any_color": 0.12870941604492353,
+      "ap50_by_color": {
+        "Green": 0.06789318082778992,
+        "Red": 0.21117161496104647,
+        "Yellow": 0.0068634135363397145
+      },
+      "map50_color": 0.09530940310839203,
+      "operating_point": {
+        "conf": 0.3,
+        "precision": 0.2304021813224267,
+        "recall": 0.25840978593272174,
+        "color_accuracy_on_matched": 0.9644970414201184,
+        "end_to_end_recall": 0.2492354740061162,
+        "recall_by_size": {
+          "pequeno (<20 px)": 0.030848329048843187,
+          "medio (20-40 px)": 0.359504132231405,
+          "grande (>=40 px)": 0.34942528735632183
+        },
+        "gt_by_size": {
+          "pequeno (<20 px)": 389,
+          "medio (20-40 px)": 484,
+          "grande (>=40 px)": 435
+        },
+        "confusion_real_x_pred": {
+          "Green->Green": 63,
+          "Green->Red": 3,
+          "Green->Yellow": 1,
+          "Red->Red": 261,
+          "Yellow->Red": 8,
+          "Yellow->Yellow": 2
+        }
+      },
+      "latency_ms": {
+        "mean": 469.9,
+        "p50": 465.7,
+        "p95": 502.2
+      }
+    }
+  }
+}

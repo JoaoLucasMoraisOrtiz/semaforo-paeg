@@ -1,0 +1,113 @@
+{
+  "timestamp": "2026-12-03T18:26:59",
+  "command": "python run_video_detection.py --video videos/daySequence1.mp4 --model runs/detect/train/weights/best.pt --device 0 --no-display --skip-frames 1 --lane-roi-bottom 0.9 --lane-memory 15 --target-ref lane-or-center --audit-every 67 --log resultados/alvo_daySequence1_C.json",
+  "args": {
+    "video": "videos/daySequence1.mp4",
+    "model": "runs/detect/train/weights/best.pt",
+    "device": "0",
+    "skip_frames": 1,
+    "imgsz": 640,
+    "conf": 0.3,
+    "lane_roi_bottom": 0.9,
+    "lane_memory": 15,
+    "target_ref": "lane-or-center",
+    "audit_every": 67,
+    "target_max_dist": 0.15,
+    "target_margin": 0.05,
+    "max_frames": 0,
+    "save": false,
+    "output": "output.mp4",
+    "log": "resultados/alvo_daySequence1_C.json",
+    "no_display": true,
+    "display_scale": 0.5
+  },
+  "environment": {
+    "versions": {
+      "python": "3.13.16",
+      "opencv": "4.14.0",
+      "ultralytics": "8.4.225",
+      "torch": "2.11.0+cu130",
+      "torchvision": "0.26.0+cu130",
+      "numpy": "2.1.3",
+      "openvino": "2026.5.0",
+      "onnxruntime": null,
+      "lap": "0.5.14"
+    },
+    "platform": "Linux-6.18.55+-x86_64-with-glibc2.39",
+    "cpu": "Intel(R) Xeon(R) CPU @ 2.00GHz",
+    "cpu_count": 4
+  },
+  "model": {
+    "path": "runs/detect/train/weights/best.pt",
+    "sha256": "24d8a2b77645b068bfe489ddfc92d51acf201515b13eb62463993069aa103fbf",
+    "classes": {
+      "0": "Green",
+      "1": "Red",
+      "2": "Yellow"
+    },
+    "traffic_light_classes": [
+      "Green",
+      "Red",
+      "Yellow"
+    ]
+  },
+  "video": {
+    "path": "videos/daySequence1.mp4",
+    "width": 1280,
+    "height": 960,
+    "fps": 15.0
+  },
+  "output_video": null,
+  "frames_processed": 4060,
+  "inferences": 2030,
+  "timing": {
+    "per_frame": {
+      "n": 4060,
+      "mean_ms": 39.2,
+      "p50_ms": 36.2,
+      "p95_ms": 82.0,
+      "max_ms": 2702.9
+    },
+    "inference_and_tracking": {
+      "n": 2030,
+      "mean_ms": 65.9,
+      "p50_ms": 64.3,
+      "p95_ms": 66.9,
+      "max_ms": 2685.0
+    }
+  },
+  "realtime": {
+    "frame_interval_ms": 66.7,
+    "processing_fps": 25.51,
+    "mean_within_interval": true,
+    "p95_within_interval": false
+  },
+  "traffic_light_detections": {
+    "total": 3615,
+    "inferences_with_any": 1501
+  },
+  "per_inference_counts": {
+    "lane_status": {
+      "none": 871,
+      "partial": 164,
+      "ok": 484,
+      "one_border": 222,
+      "held": 289
+    },
+    "target_reference": {
+      "centro da imagem": 1035,
+      "faixa": 995
+    },
+    "target_reason": {
+      "ok": 1013,
+      "nenhum semaforo": 529,
+      "nenhum semaforo alinhado a faixa": 105,
+      "ambiguo": 383
+    },
+    "target_state": {
+      "Red": 467,
+      "Green": 525,
+      "Yellow": 21
+    }
+  }
+}

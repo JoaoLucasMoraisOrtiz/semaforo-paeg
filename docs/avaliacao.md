@@ -87,8 +87,11 @@ semáforos encontrados **e** com a cor certa, sobre todos os do gabarito. Recall
 | lisa | noite | **0,675** | **0,639** | 0,743 | 0,680 | **0,998** | **0,679** | 0,42 / 0,72 / 0,87 |
 | lisa_caixa_hsv_cor | dia | 0,564 | 0,374 | 0,533 | 0,690 | 0,753 | 0,520 | 0,54 / 0,67 / 0,85 |
 | lisa_caixa_hsv_cor | noite | 0,675 | 0,483 | 0,743 | 0,680 | 0,965 | 0,656 | 0,42 / 0,72 / 0,87 |
+| lisa_inferencia_960 | dia | 0,539 | 0,555 | 0,500 | 0,666 | 0,999 | 0,666 | 0,52 / 0,68 / 0,77 |
+| lisa_inferencia_960 | noite | 0,697 | 0,605 | 0,730 | 0,685 | 0,999 | 0,684 | 0,45 / 0,73 / 0,86 |
 
-O tempo por imagem na GPU (~65 ms, igual nos três) não é comparável com CPU e não entra na conclusão.
+O tempo por imagem na GPU (~65 ms em 640, ~116 ms em 960) não é comparável com CPU e não entra na conclusão.
+`lisa_inferencia_960` é o mesmo modelo (treinado em 640) recebendo a imagem em 960.
 
 ### Leitura
 
@@ -104,27 +107,61 @@ O tempo por imagem na GPU (~65 ms, igual nos três) não é comparável com CPU 
    cor está certa em 99,8% dos semáforos encontrados.
 4. **O gargalo agora é encontrar, não classificar.** Cerca de 31% dos semáforos não são encontrados, e o recall
    cai muito nos pequenos (54% de dia, 42% à noite, contra 85–87% nos grandes). As imagens do LISA têm 1280×960 e o
-   modelo as reduz para 640: um semáforo de 15 px vira um de 7 px. Próximo experimento natural: avaliar (e depois
-   treinar) com `--imgsz 960`.
+   modelo as reduz para 640: um semáforo de 15 px vira um de 7 px. **Só aumentar a entrada na hora de usar não
+   resolve:** com o mesmo modelo em 960, o recall dos pequenos quase não muda (0,54 → 0,52 de dia; 0,42 → 0,45 à
+   noite) e o dos grandes cai de dia (0,85 → 0,77), porque o modelo aprendeu semáforos no tamanho em que os viu no
+   treino. Para ganhar nos pequenos, o treino também precisa ser em 960 (não feito, por tempo).
 5. **Noite melhor que dia, mesmo com mais dia no treino (11 de 15 clipes).** A diferença está na precisão (0,53 de
-   dia contra 0,74 à noite), não no recall. Duas hipóteses: semáforos acesos à noite têm mais contraste, ou parte
-   dos "falsos positivos" do dia são semáforos reais que o gabarito do LISA não anotou (por exemplo, os de outras
-   vias). Verificável com `inspecionar_erros.py --split test_day`: olhar as pranchas de falsos positivos e contar.
+   dia contra 0,74 à noite), não no recall. A inspeção dos erros (seção 3.1) mostra que a maior parte dos
+   "falsos positivos" do dia são semáforos reais: a precisão medida é um **limite inferior**, e a diferença entre
+   dia e noite vem em boa parte do gabarito, não do modelo.
 6. **Amarelo é raro** (3% das caixas no treino). O AP do amarelo é o mais baixo à noite (0,53) e na validação
    (0,50). Com só 151 + 336 amarelos no teste, esse número tem mais incerteza que os outros.
 
+### 3.1 Inspeção dos erros (`inspecionar_erros.py`)
+
+80 falsos positivos e 80 semáforos perdidos por divisão, sorteados entre 400 imagens de teste (confiança 0,3), em
+`resultados/erros_lisa_test_day/` e `resultados/erros_lisa_test_night/`. Contagem visual das pranchas:
+
+- **Falsos positivos de dia: a grande maioria é semáforo de verdade, aceso e virado para a câmera**, que o gabarito
+  não anotou ou anotou com uma caixa que não se sobrepõe o suficiente (IoU < 0,5). Uma parte menor são semáforos
+  apagados ou de lado; erros de fato são poucos (fachada de prédio, letreiro de caminhão, céu estourado pelo sol).
+- **Os mesmos semáforos aparecem nas duas pranchas do dia.** Quando a caixa do gabarito está deslocada em relação à
+  lâmpada (por exemplo, cobrindo o poste abaixo dela), o modelo acerta o semáforo, mas a métrica conta um falso
+  positivo (a caixa do modelo) e um perdido (a do gabarito). Esse erro de régua pesa mais nos semáforos pequenos, em
+  que poucos pixels de deslocamento derrubam o IoU.
+- **Falsos positivos à noite:** também majoritariamente semáforos reais; os erros de fato são lanternas e faróis de
+  carros e luzes de rua.
+- **Perdidos à noite:** quase todos minúsculos (10–16 px de altura, borrados) ou o oposto, lâmpadas tão fortes que o
+  halo esconde a forma do semáforo.
+
+Conclusão: as métricas de detecção de dia **subestimam** o modelo. Para quantificar, a mesma avaliação com IoU 0,3
+(`evaluate.py --iou 0.3`) separaria o que é erro de localização do que é erro de detecção (não executado).
+
 ### Resultados em CPU (exportação)
 
-*Preencher com `evaluate.py --every 5` no PC de referência (Ryzen 7 5700G).*
+CPU do Kaggle, 1 a cada 10 imagens de teste (250 de dia, 360 de noite), todas as versões na mesma máquina. Os valores
+do PyTorch em CPU batem com os da avaliação completa em GPU (0,551 contra 0,564 de dia; 0,675 contra 0,675 à noite),
+então a amostra representa bem o teste.
 
-| Experimento | Divisão | AP50 det. | mAP50 cor | Ponta a ponta | ms/imagem (p50) |
+| Versão | Divisão | AP50 det. | mAP50 cor | Ponta a ponta | ms/imagem (p50) |
 |---|---|---|---|---|---|
-| cpu_coco_hsv (OpenVINO FP32) | dia | | | | |
-| cpu_coco_hsv (OpenVINO FP32) | noite | | | | |
-| cpu_lisa_openvino_fp32 | dia | | | | |
-| cpu_lisa_openvino_fp32 | noite | | | | |
-| cpu_lisa_openvino_int8 | dia | | | | |
-| cpu_lisa_openvino_int8 | noite | | | | |
+| COCO, OpenVINO FP32 (demos antigas) | dia | 0,260 | 0,297 | 0,419 | 466 |
+| COCO, OpenVINO FP32 (demos antigas) | noite | 0,129 | 0,095 | 0,249 | 466 |
+| LISA, PyTorch | dia | 0,551 | 0,571 | 0,677 | 723 |
+| LISA, PyTorch | noite | 0,675 | 0,622 | 0,679 | 733 |
+| **LISA, OpenVINO FP32** | dia | **0,549** | **0,569** | **0,675** | **470** |
+| **LISA, OpenVINO FP32** | noite | **0,677** | **0,626** | **0,679** | **474** |
+| LISA, OpenVINO INT8 (calibrado no LISA) | dia | 0,393 | 0,432 | 0,613 | 375 |
+| LISA, OpenVINO INT8 (calibrado no LISA) | noite | 0,471 | 0,425 | 0,573 | 379 |
+
+- **OpenVINO FP32 é "de graça":** mesmo acerto do PyTorch, 35% mais rápido. É a versão recomendada para CPU.
+- **INT8:** com a calibração padrão (imagens do COCO) o modelo não detectava nada; calibrado com imagens do LISA, volta
+  a funcionar. Mas custa caro: o AP50 de detecção cai 28–30% para ganhar 20% de velocidade sobre o FP32. A
+  quantização de 8 bits é conhecida por afetar as camadas de atenção dos transformers; quantização mista (manter
+  essas camadas em FP32) seria o próximo passo, não testado.
+- **Tempo real em CPU continua fora de alcance:** ~2 imagens por segundo na CPU do Kaggle. Na GPU (T4), o sistema
+  completo roda a ~25 quadros por segundo (seção 4).
 
 ## 4. Seleção do TARGET
 
@@ -166,6 +203,26 @@ a coluna `conferencia` olhando cada imagem:
 `python resumir_conferencia.py <csv>` calcula a **precisão do alvo** (dos alvos apontados, quantos eram o
 semáforo certo), a **cobertura** (dos quadros com alvo, em quantos ele foi apontado) e o acerto ponta a
 ponta. Para comparar os modos, a conferência deve ser feita **sem saber qual modo gerou cada pasta**.
+
+### Sistema completo nos vídeos do LISA
+
+`daySequence1` (2.030 inferências) e `nightSequence1` (2.497), montadas como vídeo (`lisa_sequencia_para_video.py`,
+15 FPS), modelo do LISA, GPU T4, `--skip-frames 1`. O sistema completo (detecção, tracking, faixa, TARGET, painel)
+processou **~25 quadros por segundo** nos dois vídeos.
+
+| Vídeo | Faixa com as duas bordas | Referência disponível (memória 15) | TARGET escolhido: A / B / C |
+|---|---|---|---|
+| dia | 24% | 49% | 177 / 432 / 1.013 (9% / 21% / 50%) |
+| noite | 32% | 53% | 401 / 701 / 1.318 (16% / 28% / 53%) |
+
+A = só a faixa do quadro; B = faixa com memória; C = faixa ou centro da imagem. Mais decisões não quer dizer decisões
+certas: a conferência abaixo diz quantas estão corretas. No modo C, "ambíguo" (dois semáforos quase igualmente
+alinhados) passa a ser o principal motivo de indecisão (19% de dia, 36% à noite).
+
+### Conferência
+
+186 quadros (≈31 por vídeo e modo), embaralhados e sem o painel (`conferencia_cega.py`). Quadros idênticos aparecem
+mais de uma vez quando dois modos tomaram a mesma decisão no mesmo quadro.
 
 | Modo | Quadros conferidos | Precisão do alvo | Cobertura | Alvo e cor certos |
 |---|---|---|---|---|
