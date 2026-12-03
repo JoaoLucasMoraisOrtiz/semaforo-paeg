@@ -9,6 +9,7 @@ Exemplos:
   python train_detection.py --epochs 3 --fraction 0.1 --device cpu   # teste rápido do fluxo
 """
 import argparse
+import os
 
 from ultralytics import RTDETR
 
@@ -31,7 +32,10 @@ def main():
     model = RTDETR(args.weights)
     model.train(
         data=args.data, epochs=args.epochs, patience=args.patience, imgsz=args.imgsz, batch=args.batch,
-        device=args.device, fraction=args.fraction, project=args.project, name=args.name,
+        device=args.device, fraction=args.fraction, name=args.name,
+        # caminho absoluto: versões novas do Ultralytics aninham um projeto relativo dentro de
+        # runs/detect (ficava runs/detect/runs/detect/train)
+        project=os.path.abspath(args.project),
         exist_ok=True, seed=args.seed, deterministic=True,
         # Aumentos de dados padrão mantidos: o espelhamento não muda a cor (setas viram a
         # mesma classe) e a variação de matiz padrão é pequena (hsv_h=0.015), então não

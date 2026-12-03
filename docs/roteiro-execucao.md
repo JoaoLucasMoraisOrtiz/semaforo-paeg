@@ -16,6 +16,18 @@ Três frentes que andam em paralelo. Os nomes são sugestão; troquem à vontade
 4. Avaliação: gera `avaliacao_coco_hsv.json`, `avaliacao_lisa.json` e `avaliacao_lisa_caixa_hsv_cor.json` no Drive.
 5. Mandar para o grupo: `best.pt`, `results.png`, `manifest.json` e os três JSONs.
 
+**Feito em 02/12** (Kaggle, 2× T4): números em `docs/avaliacao.md`. Extras para quinta, na mesma GPU, se der tempo
+(depois de `git pull` para pegar o `inspecionar_erros.py`):
+```bash
+# 1. os falsos positivos do dia são erros ou semáforos sem anotação? (gera pranchas de recortes)
+python inspecionar_erros.py --model runs/detect/train/weights/best.pt --name lisa --split test_day --device 0
+python inspecionar_erros.py --model runs/detect/train/weights/best.pt --name lisa --split test_night --device 0
+# 2. o mesmo modelo enxergando a imagem maior: ajuda nos semáforos pequenos?
+python evaluate.py --model runs/detect/train/weights/best.pt --name lisa_inferencia_960 --imgsz 960 --device 0
+```
+Nas pranchas de falsos positivos do dia, contar quantos recortes são semáforos de verdade (sem anotação no LISA)
+e anotar em `docs/avaliacao.md`, item 5 da leitura.
+
 ## Frente B: PC do João
 
 Quinta (não depende do treino):

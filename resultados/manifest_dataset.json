@@ -1,0 +1,81 @@
+{
+  "annotation": "box",
+  "stride": 5,
+  "test_stride": 3,
+  "val_clips": [
+    "dayClip11",
+    "dayClip5",
+    "nightClip3"
+  ],
+  "test_clips": [
+    "daySequence1",
+    "daySequence2",
+    "nightSequence1",
+    "nightSequence2"
+  ],
+  "skipped_degenerate_boxes": 0,
+  "splits": {
+    "train": {
+      "images": 2836,
+      "boxes": {
+        "Green": 3656,
+        "Red": 3904,
+        "Yellow": 235
+      },
+      "clips": [
+        "dayClip1",
+        "dayClip10",
+        "dayClip12",
+        "dayClip13",
+        "dayClip2",
+        "dayClip3",
+        "dayClip4",
+        "dayClip6",
+        "dayClip7",
+        "dayClip8",
+        "dayClip9",
+        "nightClip1",
+        "nightClip2",
+        "nightClip4",
+        "nightClip5"
+      ]
+    },
+    "val": {
+      "images": 775,
+      "boxes": {
+        "Red": 1328,
+        "Green": 1196,
+        "Yellow": 79
+      },
+      "clips": [
+        "dayClip11",
+        "dayClip5",
+        "nightClip3"
+      ]
+    },
+    "test_day": {
+      "images": 2491,
+      "boxes": {
+        "Red": 3283,
+        "Green": 2569,
+        "Yellow": 151
+      },
+      "clips": [
+        "daySequence1",
+        "daySequence2"
+      ]
+    },
+    "test_night": {
+      "images": 3594,
+      "boxes": {
+        "Green": 5842,
+        "Red": 7046,
+        "Yellow": 336
+      },
+      "clips": [
+        "nightSequence1",
+        "nightSequence2"
+      ]
+    }
+  }
+}
