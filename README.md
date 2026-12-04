@@ -16,6 +16,22 @@ Este projeto implementa um sistema de detecção e classificação de semáforos
 
 Diferente de abordagens clássicas de classificação (que apenas dizem a cor de uma imagem recortada), este projeto utiliza um **Vision Transformer (RT-DETR)** para localizar múltiplos semáforos na cena completa e identificar seus estados (Verde, Vermelho, Amarelo) simultaneamente.
 
+## Resultados em resumo (dez/2026)
+
+Medidos nas sequências oficiais de teste do LISA (2.491 imagens de dia, 3.594 de noite), com gabarito.
+"Ponta a ponta" = semáforos encontrados **e** com a cor certa. Detalhes e metodologia: [`docs/avaliacao.md`](docs/avaliacao.md).
+
+| Configuração | Ponta a ponta, dia / noite | Tempo por imagem |
+|---|---|---|
+| RT-DETR-L do COCO + cor por HSV (demos anteriores) | 41% / 26% | — |
+| RT-DETR-L ajustado no LISA, 640 px | 67–69% / 60–68% | 32 ms (RTX 5060 Ti) · 470 ms (CPU, OpenVINO FP32) |
+| RT-DETR-L ajustado no LISA, 960 px | 72% / 64% | 44 ms (RTX 5060 Ti) |
+
+- A cor dada pelo modelo está certa em 99,8% dos semáforos encontrados.
+- O gargalo são semáforos minúsculos à noite (10–16 px): nem o treino em 960 px melhora esses.
+- Em CPU, OpenVINO FP32 mantém o acerto e é 35% mais rápido que o PyTorch; o INT8 perde ~30% de detecção.
+- O sistema completo (detecção, rastreamento, faixa e alvo) roda a ~25 quadros por segundo numa GPU T4.
+
 ## 🎯 Objetivo
 O projeto foi desenvolvido como parte de um estudo prático sobre **Transformers Visuais**, migrando de arquiteturas CNN tradicionais (como ResNet) para modelos de detecção de objetos de última geração (SOTA).
 

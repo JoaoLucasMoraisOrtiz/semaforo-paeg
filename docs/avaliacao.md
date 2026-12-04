@@ -108,9 +108,9 @@ O tempo por imagem na GPU (~65 ms em 640, ~116 ms em 960) não é comparável co
 4. **O gargalo agora é encontrar, não classificar.** Cerca de 31% dos semáforos não são encontrados, e o recall
    cai muito nos pequenos (54% de dia, 42% à noite, contra 85–87% nos grandes). As imagens do LISA têm 1280×960 e o
    modelo as reduz para 640: um semáforo de 15 px vira um de 7 px. **Só aumentar a entrada na hora de usar não
-   resolve:** com o mesmo modelo em 960, o recall dos pequenos quase não muda (0,54 → 0,52 de dia; 0,42 → 0,45 à
+   resolve** (e treinar em 960 também não resolve os pequenos; seção 3.2): com o mesmo modelo em 960, o recall dos pequenos quase não muda (0,54 → 0,52 de dia; 0,42 → 0,45 à
    noite) e o dos grandes cai de dia (0,85 → 0,77), porque o modelo aprendeu semáforos no tamanho em que os viu no
-   treino. Para ganhar nos pequenos, o treino também precisa ser em 960 (não feito, por tempo).
+   treino. O treino em 960 foi feito depois (seção 3.2).
 5. **Noite melhor que dia, mesmo com mais dia no treino (11 de 15 clipes).** A diferença está na precisão (0,53 de
    dia contra 0,74 à noite), não no recall. A inspeção dos erros (seção 3.1) mostra que a maior parte dos
    "falsos positivos" do dia são semáforos reais: a precisão medida é um **limite inferior**, e a diferença entre
@@ -162,6 +162,41 @@ então a amostra representa bem o teste.
   essas camadas em FP32) seria o próximo passo, não testado.
 - **Tempo real em CPU continua fora de alcance:** ~2 imagens por segundo na CPU do Kaggle. Na GPU (T4), o sistema
   completo roda a ~25 quadros por segundo (seção 4).
+
+### 3.2 Resolução de entrada: treino em 640 contra 960
+
+Pergunta: treinar com a imagem maior resolve o gargalo dos semáforos pequenos? Para a comparação ser justa, os dois
+modelos foram treinados de novo **com a mesma receita, na mesma máquina** (RTX 5060 Ti, Ultralytics 8.4.225):
+
+- nova divisão, com 5 clipes de validação em vez de 3 (`--val-clips dayClip3,dayClip5,dayClip11,nightClip3,nightClip5`):
+  2.507 imagens de treino e 1.104 de validação; **o teste é o mesmo** (2.491 de dia, 3.594 de noite);
+- 20 épocas, sem parada antecipada (`--patience 0`), avaliando o **modelo da última época** (`last.pt`). Com a validação
+  pequena e instável, escolher a "melhor época" por ela adicionaria ruído; com a receita fixa, nenhuma decisão depende
+  da validação, e quem mede é o teste.
+
+| | 640 px (`lisa_640_last`) | 960 px (`lisa_960_v2_last`) |
+|---|---|---|
+| AP50 de detecção, dia / noite | 0,562 / 0,686 | **0,643 / 0,716** |
+| mAP50 por cor, dia / noite | 0,571 / 0,656 | 0,711 / 0,643 |
+| Precisão @0,3, dia / noite | 0,607 / 0,845 | 0,664 / 0,871 |
+| Ponta a ponta, dia / noite | 0,673 / 0,603 | **0,715 / 0,638** |
+| Recall pequenos (< 20 px), dia / noite | 0,68 / 0,31 | 0,68 / 0,32 |
+| Recall médios (20–40 px), dia / noite | 0,69 / 0,60 | 0,74 / 0,65 |
+| Recall grandes (≥ 40 px), dia / noite | 0,65 / 0,88 | 0,72 / 0,92 |
+| ms por imagem (5060 Ti, p50) | 32 | 44 |
+
+- **Treinar em 960 melhora a detecção** (+8 pontos de AP50 de dia, +3 à noite; +4 pontos ponta a ponta), ao custo de
+  37% mais tempo por imagem. O `best.pt` do 960 dá números próximos (AP50 0,613 / 0,713).
+- **Mas o ganho não vem dos pequenos, que ficam iguais.** Vem dos médios e grandes. Os semáforos que o modelo perde à
+  noite têm 10–16 px e estão borrados (seção 3.1): a imagem maior não traz um detalhe que a câmera não captou. A
+  hipótese de que a redução de 1280 para 640 px era a causa do gargalo não se confirmou.
+- **Recomendação:** 960 px quando há GPU (ainda acima de 20 imagens por segundo); 640 px em OpenVINO FP32 para CPU,
+  onde 960 seria cerca de 2,25 vezes mais lento.
+- **Variação entre treinos:** a detecção geral do 640 se repetiu entre o treino do Kaggle e este (AP50 de dia 0,564 e
+  0,562), mas o recall por tamanho mudou bastante (grandes de dia: 0,85 contra 0,65). Com um treino por configuração,
+  a quebra por tamanho é indicativa; a detecção geral é a comparação mais firme.
+- O 960 avaliado na época 2 de um treino interrompido (`avaliacao_lisa_treino_960_ep2.json`, AP50 0,613 / 0,628) ficou
+  registrado só como histórico.
 
 ## 4. Seleção do TARGET
 
