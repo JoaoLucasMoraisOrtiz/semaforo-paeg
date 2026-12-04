@@ -256,14 +256,28 @@ alinhados) passa a ser o principal motivo de indecisão (19% de dia, 36% à noit
 
 ### Conferência
 
-186 quadros (≈31 por vídeo e modo), embaralhados e sem o painel (`conferencia_cega.py`). Quadros idênticos aparecem
-mais de uma vez quando dois modos tomaram a mesma decisão no mesmo quadro.
+186 quadros (31 por vídeo e modo), embaralhados e sem o painel (`conferencia_cega.py`). Quadros idênticos aparecem
+mais de uma vez quando dois modos tomaram a mesma decisão no mesmo quadro (86 imagens distintas). **A conferência foi
+feita pelo Claude (IA), não por uma pessoa**, às cegas: os códigos foram atribuídos olhando só as imagens, e a chave
+que diz o modo de cada uma só foi aberta depois. Uma conferência humana de uma amostra seria a validação natural.
 
-| Modo | Quadros conferidos | Precisão do alvo | Cobertura | Alvo e cor certos |
-|---|---|---|---|---|
-| `lane --lane-memory 0` (como antes) | | | | |
-| `lane --lane-memory 15` | | | | |
-| `lane-or-center` | | | | |
+| Modo | Quadros | Alvo apontado e certo (s) | Alvo errado (n) | Havia alvo, ficou indefinido (f) | Sem alvo, indefinido (v) | Precisão do alvo | Cobertura |
+|---|---|---|---|---|---|---|---|
+| A: só a faixa do quadro | 62 | 8 | 1 | 45 | 8 | 89% | 15% |
+| B: faixa com memória | 62 | 18 | 1 | 35 | 8 | 95% | 33% |
+| **C: faixa com memória ou centro da imagem** | 62 | **31** | 2 | 21 | 8 | **94%** | **60%** |
+
+Por vídeo, a cobertura vai de 12% / 17% (A, dia / noite) a 24% / 41% (B) e 60% / 55% (C).
+
+- **Quando o sistema aponta um alvo, quase sempre acerta** (89–95% nos três modos), e a cor do alvo apontado estava
+  certa em todos os casos conferidos (nenhum código `c`).
+- **O problema é deixar de decidir.** Com só a faixa do quadro (A), o sistema fica indefinido em 45 de 54 quadros que
+  tinham um semáforo para o carro. A memória da faixa dobra a cobertura (B), e usar o centro da imagem quando não há
+  faixa (C) chega a 60%, sem perder precisão. **C passou a ser o padrão** (`--target-ref lane-or-center`).
+- Os erros (`n`) foram uma detecção falsa sobre a copa de uma árvore contra o sol e um caso com dois semáforos alinhados
+  em que o sistema escolheu o mais distante.
+- Os 21 indefinidos que sobram no modo C são sobretudo quadros com dois semáforos quase igualmente alinhados (motivo
+  "ambíguo") ou com o semáforo relevante não detectado.
 
 ## 5. Limitações conhecidas
 

@@ -157,7 +157,7 @@ def main():
                         help='Fração da altura onde termina a busca de faixa (ex.: 0.72 para ignorar o capô/painel)')
     parser.add_argument('--lane-memory', type=int, default=15,
                         help='Inferências em que a faixa medida continua valendo (borda única, retenção). 0 = só o quadro atual')
-    parser.add_argument('--target-ref', choices=['lane', 'center', 'lane-or-center'], default='lane',
+    parser.add_argument('--target-ref', choices=['lane', 'center', 'lane-or-center'], default='lane-or-center',
                         help="Referência horizontal do alvo: faixa detectada, centro da imagem (câmera centrada) "
                              "ou faixa com o centro da imagem quando ela não estiver disponível")
     parser.add_argument('--audit-every', type=int, default=0,
