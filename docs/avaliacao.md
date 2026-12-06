@@ -198,6 +198,34 @@ modelos foram treinados de novo **com a mesma receita, na mesma máquina** (RTX 
 - O 960 avaliado na época 2 de um treino interrompido (`avaliacao_lisa_treino_960_ep2.json`, AP50 0,613 / 0,628) ficou
   registrado só como histórico.
 
+### 3.3 Treino em 1280 e recortes ampliados na inferência (tiling)
+
+Dois testes finais sobre o gargalo dos semáforos pequenos, ambos com o teste de sempre:
+
+| | 960 px (`lisa_960_v2_last`) | 1280 px (`bateria_r1280`) | 960 px + recortes (`lisa_960_tiles2`) |
+|---|---|---|---|
+| AP50 de detecção, dia / noite | 0,643 / 0,716 | 0,626 / 0,733 | 0,657 / 0,741 |
+| Ponta a ponta, dia / noite | 0,715 / 0,638 | 0,700 / 0,645 | **0,759 / 0,727** |
+| Precisão @0,3, dia / noite | 0,664 / 0,871 | 0,696 / 0,886 | 0,590 / 0,763 |
+| Recall pequenos (< 20 px), dia / noite | 0,68 / 0,32 | 0,69 / 0,33 | 0,69 / **0,47** |
+| Recall médios, dia / noite | 0,74 / 0,65 | 0,71 / 0,65 | 0,76 / 0,76 |
+| Recall grandes, dia / noite | 0,72 / 0,92 | 0,70 / 0,93 | 0,83 / 0,93 |
+| ms por imagem (RTX 5060 Ti) | 44 | 60 | 216 |
+
+- **Treinar em 1280 px** (resolução nativa, mesma receita) fica praticamente igual ao 960 px, com 36% mais tempo:
+  treinar com imagem maior não melhora os pequenos. 960 px é o ponto de equilíbrio para o treino.
+- **Recortes ampliados na inferência** (`--tiles 2`, `tiling.py`): o mesmo modelo de 960 px recebe a imagem inteira
+  e mais 4 recortes sobrepostos (20%), cada um redimensionado para 960 px; as detecções voltam às coordenadas da
+  imagem e as duplicadas são removidas (IoU > 0,5 ou interseção sobre a menor caixa > 0,8, sem olhar a classe).
+  **É o primeiro experimento que melhora os pequenos à noite: 32% → 47%**, e o ponta a ponta noturno sobe 9 pontos.
+- Leitura: o limite não era o detalhe captado pela câmera, e sim o tamanho com que o semáforo chegava ao modelo. Num
+  recorte ampliado, um semáforo de 10–16 px passa a ter o tamanho dos que o modelo aprendeu a detectar.
+- Custo: cerca de 5 vezes o tempo (216 ms, ~4,6 imagens por segundo) e menos precisão. Parte dos falsos positivos a
+  mais pode ser de semáforos reais sem anotação (seção 3.1), o que não foi medido. Recortar só a faixa superior da
+  imagem, onde ficam os semáforos, deve cortar o custo pela metade; o tiling ainda não está no script de vídeo.
+- O treino em 960 px com mais quadros (`--stride 2`, `d960`) foi avaliado (`avaliacao_bateria_d960*.json`), mas não
+  entrou nesta tabela.
+
 ## 4. Seleção do TARGET
 
 ### Diagnóstico no vídeo de demonstração
