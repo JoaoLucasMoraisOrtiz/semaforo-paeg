@@ -9,8 +9,12 @@ tem poucos trechos independentes. O Bosch (Califórnia, 1280x720) traz:
 Decisões:
   - classes mapeadas pelo prefixo: Green* -> Green, Red* -> Red, Yellow* -> Yellow;
     'off' e desconhecidas são descartadas (o LISA também não tem "apagado");
-  - divisão por GRAVAÇÃO (pasta *_bag), nunca por quadro: 1 a cada --val-every gravações
-    vai para a validação;
+  - validação por TRECHOS: o treino do Bosch tem só ~7 gravações, então separar gravações
+    inteiras daria uma validação de 1 gravação. Mas as imagens são anotadas a cada ~2 s, e
+    trechos distantes de uma mesma gravação são ruas diferentes. Cada gravação é cortada em
+    trechos de --bloco imagens seguidas (padrão 25, ~50 s de direção); 1 a cada --val-every
+    trechos vai para a validação. As --margem imagens de cada lado de um trecho de validação
+    são descartadas do treino, para não haver quadro quase igual dos dois lados;
   - o teste oficial vira test_bosch (avaliado à parte, nunca usado para decidir);
   - nomes de saída no padrão do LISA ("<sequência>--<quadro>.png"), para o bootstrap por
     blocos reconhecer a sequência e a ordem dos quadros.
@@ -64,13 +68,15 @@ def index_images(root):
     return by_name
 
 
-def resolve(entry_path, yaml_dir, by_name):
+def resolve(entry_path, yaml_dir, by_name, kind):
     """O yaml de treino usa caminhos relativos; o de teste traz caminhos absolutos da máquina
-    da Bosch. Tenta o relativo e, se não existir, procura pelo nome do arquivo."""
+    da Bosch. Tenta o relativo e, se não existir, procura pelo nome do arquivo, só entre as
+    imagens da mesma divisão (treino e teste repetem números de arquivo)."""
     cand = os.path.normpath(os.path.join(yaml_dir, entry_path))
     if os.path.exists(cand):
         return cand
-    hits = by_name.get(os.path.basename(entry_path), [])
+    hits = [h for h in by_name.get(os.path.basename(entry_path), [])
+            if f"{os.sep}{kind}{os.sep}" in os.path.abspath(h)]
     parent = os.path.basename(os.path.dirname(entry_path))
     same_parent = [h for h in hits if os.path.basename(os.path.dirname(h)) == parent]
     if len(same_parent) == 1:
@@ -89,7 +95,10 @@ def main():
     ap = argparse.ArgumentParser(description='Bosch Small Traffic Lights -> YOLO, separado por gravação')
     ap.add_argument('--root', default='data/bosch', help='Pasta com o BSTLD extraído (train.yaml, test.yaml, rgb/)')
     ap.add_argument('--out', default='data/bosch_dataset')
-    ap.add_argument('--val-every', type=int, default=5, help='1 a cada N gravações de treino vai para a validação')
+    ap.add_argument('--val-every', type=int, default=5, help='1 a cada N trechos de treino vai para a validação')
+    ap.add_argument('--bloco', type=int, default=25, help='Imagens seguidas por trecho (~2 s entre imagens)')
+    ap.add_argument('--margem', type=int, default=2,
+                    help='Imagens descartadas do treino de cada lado de um trecho de validação')
     ap.add_argument('--test-stride', type=int, default=1, help='1 a cada N quadros do teste')
     ap.add_argument('--lisa', default='data/detection_dataset', help='Pasta do LISA convertido (para o yaml conjunto)')
     ap.add_argument('--symlink', action='store_true')
@@ -108,15 +117,36 @@ def main():
             data = yaml.safe_load(fh)
         missing = 0
         for e in data:
-            p = resolve(e['path'], os.path.dirname(ypath), by_name)
+            p = resolve(e['path'], os.path.dirname(ypath), by_name, kind)
             if p is None:
                 missing += 1
                 continue
             entries.append((kind, p, e.get('boxes', [])))
         print(f"{yname}: {len(data)} entradas, {missing} sem imagem no disco")
 
-    train_seqs = sorted({sequence_of(p, 'train') for k, p, _ in entries if k == 'train'})
-    val_seqs = set(train_seqs[::args.val_every][:max(1, len(train_seqs) // args.val_every)]) if train_seqs else set()
+    def frame_num(path):
+        digits = re.sub(r'\D', '', os.path.splitext(os.path.basename(path))[0])
+        return int(digits) if digits else 0
+
+    # Trechos de validação: dentro de cada gravação, em ordem de quadro
+    split_of_path, by_seq = {}, defaultdict(list)
+    for kind, p, _ in entries:
+        if kind == 'train':
+            by_seq[sequence_of(p, 'train')].append(p)
+    n_val_blocks = n_dropped = 0
+    for seq, paths in by_seq.items():
+        paths.sort(key=frame_num)
+        n = len(paths)
+        is_val = [((i // args.bloco) % args.val_every) == args.val_every // 2 for i in range(n)]
+        for i, p in enumerate(paths):
+            if is_val[i]:
+                split_of_path[p] = 'val'
+            elif any(is_val[j] for j in range(max(0, i - args.margem), min(n, i + args.margem + 1))):
+                split_of_path[p] = None          # vizinho de um trecho de validação: fora
+                n_dropped += 1
+            else:
+                split_of_path[p] = 'train'
+        n_val_blocks += len({i // args.bloco for i in range(n) if is_val[i]})
 
     if os.path.exists(args.out):
         shutil.rmtree(args.out)
@@ -128,7 +158,7 @@ def main():
     stats = {s: {'images': 0, 'boxes': Counter(), 'sequences': set()} for s in splits}
     ignored = Counter()
     test_seen = 0
-    for kind, path, boxes in sorted(entries, key=lambda t: t[1]):
+    for kind, path, boxes in sorted(entries, key=lambda t: (t[0], sequence_of(t[1], t[0]), frame_num(t[1]))):
         seq = sequence_of(path, kind)
         if kind == 'test':
             test_seen += 1
@@ -136,7 +166,9 @@ def main():
                 continue
             split = 'test_bosch'
         else:
-            split = 'val' if seq in val_seqs else 'train'
+            split = split_of_path[path]
+            if split is None:
+                continue
         lines = []
         for b in boxes:
             cls = class_of(b['label'])
@@ -168,8 +200,9 @@ def main():
         fh.write(f"train:\n  - {lisa_abs}/train/images\n  - {out_abs}/train/images\n"
                  f"val:\n  - {lisa_abs}/val/images\n  - {out_abs}/val/images\n\nnames:\n{names}")
 
-    manifest = {'val_every': args.val_every, 'test_stride': args.test_stride,
-                'val_sequences': sorted(val_seqs), 'ignored_labels': dict(ignored),
+    manifest = {'val_every': args.val_every, 'bloco': args.bloco, 'margem': args.margem,
+                'test_stride': args.test_stride, 'train_recordings': len(by_seq),
+                'val_blocks': n_val_blocks, 'dropped_margin_images': n_dropped, 'ignored_labels': dict(ignored),
                 'splits': {s: {'images': v['images'], 'boxes': dict(v['boxes']), 'sequences': len(v['sequences'])}
                            for s, v in stats.items()}}
     with open(os.path.join(args.out, 'manifest.json'), 'w') as fh:
@@ -179,6 +212,11 @@ def main():
         v = stats[s]
         print(f"  {s:<11} {v['images']:>6} | {dict(v['boxes'])} | {len(v['sequences'])}")
     print(f"Rótulos descartados: {dict(ignored)}")
+    print(f"Validação: {n_val_blocks} trechos de até {args.bloco} imagens, tirados de {len(by_seq)} gravações; "
+          f"{n_dropped} imagens de margem fora do treino")
+    if not os.path.isdir(os.path.join(args.lisa, 'train', 'images')):
+        print(f"ATENÇÃO: {args.lisa}/train/images não existe; o data_lisa_bosch.yaml não vai funcionar. "
+              f"Rode de novo com --lisa apontando para o LISA convertido.")
     print(f"\nConcluído: {args.out}/data.yaml (só Bosch) e {args.out}/data_lisa_bosch.yaml (LISA + Bosch)")
 
 
