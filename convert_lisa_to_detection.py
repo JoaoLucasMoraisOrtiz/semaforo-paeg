@@ -42,9 +42,10 @@ CLASS_MAP = {
 CLASS_NAMES = {0: 'Green', 1: 'Red', 2: 'Yellow'}
 
 TEST_CLIPS = {'daySequence1', 'daySequence2', 'nightSequence1', 'nightSequence2'}
-# Clipes de treino separados para validação (escolha de época/parâmetros). Um diurno e um
-# noturno, inteiros, para a validação ter as duas condições sem vazar quadros do treino.
-DEFAULT_VAL_CLIPS = ['dayClip5', 'dayClip11', 'nightClip3']
+# Clipes de treino separados para validação (o "simulado": é nela que se decide resolução,
+# recortes, limiar etc.). Clipes inteiros, de dia e de noite, para não vazar quadros do
+# treino. São os 5 clipes usados nos modelos 640/960 atuais.
+DEFAULT_VAL_CLIPS = ['dayClip3', 'dayClip5', 'dayClip11', 'nightClip3', 'nightClip5']
 
 CSV_NAMES = {'box': 'frameAnnotationsBOX.csv', 'bulb': 'frameAnnotationsBULB.csv'}
 FRAME_RE = re.compile(r'^(?P<clip>.+?)--(?P<frame>\d+)\.(jpg|png)$')
@@ -123,6 +124,9 @@ def main():
                         help='Clipes de treino usados como validação, separados por vírgula')
     parser.add_argument('--stride', type=int, default=5, help='1 a cada N quadros no treino e na validação')
     parser.add_argument('--test-stride', type=int, default=1, help='1 a cada N quadros no teste')
+    parser.add_argument('--val-stride', type=int, default=0,
+                        help='1 a cada N quadros na validação (0 = igual a --stride). Mais quadros deixam a '
+                             'validação mais estável, mas não mais independente: o IC por blocos mostra o ganho real')
     parser.add_argument('--symlink', action='store_true',
                         help='Cria links para as imagens em vez de copiar (economiza disco; Linux/macOS)')
     args = parser.parse_args()
@@ -166,11 +170,13 @@ def main():
         os.makedirs(os.path.join(args.out, split, 'labels'), exist_ok=True)
 
     stats = {s: {'images': 0, 'boxes': Counter(), 'clips': set()} for s in splits}
+    per_clip = defaultdict(lambda: {'split': None, 'images': 0, 'boxes': 0})
     skipped_boxes = 0
     groups = df.groupby('clip')
     for clip, clip_df in tqdm(groups, desc='clipes'):
         split = split_of(clip, val_clips)
-        stride = args.test_stride if split.startswith('test') else args.stride
+        stride = (args.test_stride if split.startswith('test')
+                  else (args.val_stride or args.stride) if split == 'val' else args.stride)
         keep = select_frames(clip_df['frame'].unique(), stride)
         for basename, img_df in clip_df[clip_df['frame'].isin(keep)].groupby('basename'):
             src = image_map[basename]
@@ -199,6 +205,9 @@ def main():
                 fh.write('\n'.join(lines) + ('\n' if lines else ''))
             stats[split]['images'] += 1
             stats[split]['clips'].add(clip)
+            per_clip[clip]['split'] = split
+            per_clip[clip]['images'] += 1
+            per_clip[clip]['boxes'] += len(lines)
 
     out_abs = os.path.abspath(args.out)
     names_yaml = ''.join(f"  {i}: {n}\n" for i, n in CLASS_NAMES.items())
@@ -213,10 +222,12 @@ def main():
 
     manifest = {
         'annotation': args.annotation, 'stride': args.stride, 'test_stride': args.test_stride,
+        'val_stride': args.val_stride or args.stride,
         'val_clips': sorted(val_clips), 'test_clips': sorted(TEST_CLIPS),
         'skipped_degenerate_boxes': skipped_boxes,
         'splits': {s: {'images': v['images'], 'boxes': dict(v['boxes']), 'clips': sorted(v['clips'])}
                    for s, v in stats.items()},
+        'per_clip': dict(sorted(per_clip.items())),
     }
     with open(os.path.join(args.out, 'manifest.json'), 'w') as fh:
         json.dump(manifest, fh, indent=2, ensure_ascii=False)
@@ -225,6 +236,9 @@ def main():
     for s in splits:
         v = stats[s]
         print(f"  {s:<10} {v['images']:>6} | {dict(v['boxes'])} | {len(v['clips'])} clipes")
+    print("\nPor clipe (divisão | imagens | caixas):")
+    for clip, v in sorted(per_clip.items(), key=lambda kv: (kv[1]['split'], kv[0])):
+        print(f"  {clip:<15} {v['split']:<10} {v['images']:>6} {v['boxes']:>6}")
     print(f"\nConcluído. Configuração em {args.out}/data.yaml; resumo em {args.out}/manifest.json")
 
 

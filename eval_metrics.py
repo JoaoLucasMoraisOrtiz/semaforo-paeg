@@ -68,90 +68,129 @@ def average_precision(scores, is_tp, n_gt):
     return float(np.sum((mrec[steps + 1] - mrec[steps]) * mpre[steps + 1]))
 
 
-def size_bin(gt_box):
+def size_index(gt_box):
+    """Índice da faixa de tamanho (0 pequeno, 1 médio, 2 grande) pela altura da caixa."""
     h = gt_box[3] - gt_box[1]
-    for lo, hi, name in SIZE_BINS:
+    for i, (lo, hi, _) in enumerate(SIZE_BINS):
         if lo <= h < hi:
-            return name
-    return SIZE_BINS[-1][2]
+            return i
+    return len(SIZE_BINS) - 1
+
+
+def size_bin(gt_box):
+    return SIZE_BINS[size_index(gt_box)][2]
+
+
+def image_record(gt_boxes, gt_colors, det_boxes, det_scores, det_colors, iou_thr=0.5, conf_op=0.3, image=None):
+    """Resultado de UMA imagem, já casado com o gabarito.
+
+    O casamento detecção x gabarito só depende da própria imagem. Por isso dá para casar
+    uma vez, guardar este registro e depois recalcular as métricas para qualquer conjunto
+    de imagens (é o que o bootstrap faz, sorteando imagens milhares de vezes).
+    """
+    det_boxes = [list(map(float, b)) for b in det_boxes]
+    det_scores = [float(s) for s in det_scores]
+    # 1) Detecção sem olhar a cor
+    tp_any = match(det_boxes, det_scores, gt_boxes, iou_thr) >= 0
+    # 2) Detecção + cor: cada cor casada só com o gabarito da mesma cor
+    tp_color = np.zeros(len(det_boxes), dtype=bool)
+    for c in COLORS:
+        d_idx = [i for i, col in enumerate(det_colors) if col == c]
+        g_idx = [i for i, col in enumerate(gt_colors) if col == c]
+        sub = match([det_boxes[i] for i in d_idx], [det_scores[i] for i in d_idx],
+                    [gt_boxes[i] for i in g_idx], iou_thr)
+        for k, i in enumerate(d_idx):
+            tp_color[i] = sub[k] >= 0
+    # 3) Ponto de operação (confiança >= conf_op), como o pipeline de vídeo usa
+    keep = [i for i, s in enumerate(det_scores) if s >= conf_op]
+    op_assigned = match([det_boxes[i] for i in keep], [det_scores[i] for i in keep], gt_boxes, iou_thr)
+    op_pairs, op_fp = [], 0
+    for k, g in zip(keep, op_assigned):
+        if g >= 0:
+            op_pairs.append([gt_colors[g], det_colors[k], size_index(gt_boxes[g])])
+        else:
+            op_fp += 1
+    return {
+        "image": image,
+        "gt_colors": list(gt_colors),
+        "gt_sizes": [size_index(g) for g in gt_boxes],
+        "scores": [round(s, 6) for s in det_scores],
+        "tp_any": tp_any.astype(int).tolist(),
+        "colors": list(det_colors),
+        "tp_color": tp_color.astype(int).tolist(),
+        "op_fp": op_fp,
+        "op_pairs": op_pairs,          # [cor real, cor prevista, faixa de tamanho] de cada acerto
+    }
+
+
+def summarize(records, conf_op=0.3):
+    """Métricas de um conjunto de imagens a partir dos registros de image_record."""
+    scores, tp_any, colors, tp_color = [], [], [], []
+    n_gt_color, gt_by_size = Counter(), Counter()
+    confusion, found_by_size = Counter(), Counter()
+    op_fp = 0
+    for r in records:
+        scores += r["scores"]
+        tp_any += r["tp_any"]
+        colors += r["colors"]
+        tp_color += r["tp_color"]
+        n_gt_color.update(r["gt_colors"])
+        gt_by_size.update(SIZE_BINS[s][2] for s in r["gt_sizes"])
+        op_fp += r["op_fp"]
+        for g, p, s in r["op_pairs"]:
+            confusion[(g, p)] += 1
+            found_by_size[SIZE_BINS[s][2]] += 1
+    n_gt = sum(n_gt_color.values())
+    scores, tp_any, tp_color = np.array(scores, dtype=float), np.array(tp_any), np.array(tp_color)
+    colors = np.array(colors, dtype=object)
+    ap_color = {}
+    for c in COLORS:
+        m = colors == c
+        ap_color[c] = average_precision(scores[m], tp_color[m], n_gt_color[c])
+    valid = [v for v in ap_color.values() if not np.isnan(v)]
+    op_tp = sum(confusion.values())
+    correct = sum(n for (g, p), n in confusion.items() if g == p)
+    return {
+        "images": len(records),
+        "gt_boxes": n_gt,
+        "gt_by_color": dict(n_gt_color),
+        "ap50_detection_any_color": average_precision(scores, tp_any, n_gt),
+        "ap50_by_color": ap_color,
+        "map50_color": float(np.mean(valid)) if valid else float("nan"),
+        "operating_point": {
+            "conf": conf_op,
+            "precision": op_tp / (op_tp + op_fp) if op_tp + op_fp else float("nan"),
+            "recall": op_tp / n_gt if n_gt else float("nan"),
+            "color_accuracy_on_matched": correct / op_tp if op_tp else float("nan"),
+            "end_to_end_recall": correct / n_gt if n_gt else float("nan"),
+            "recall_by_size": {name: (found_by_size[name] / gt_by_size[name] if gt_by_size[name] else float("nan"))
+                               for _, _, name in SIZE_BINS},
+            "gt_by_size": {name: gt_by_size[name] for _, _, name in SIZE_BINS},
+            "confusion_real_x_pred": {f"{g}->{p}": n for (g, p), n in sorted(confusion.items())},
+        },
+    }
 
 
 class Accumulator:
-    """Junta as detecções de várias imagens e calcula as métricas no fim.
+    """Junta as imagens uma a uma e calcula as métricas no fim.
 
     Cada imagem entra com o gabarito (caixas + cor) e as detecções (caixas, confiança,
     cor prevista). A cor prevista vem do modelo (se ele tiver classes de cor) ou do HSV.
+    Os registros por imagem ficam em self.records (usados pelo bootstrap).
     """
 
     def __init__(self, iou_thr=0.5, conf_op=0.3):
         self.iou_thr = iou_thr
         self.conf_op = conf_op
-        self.agn_scores, self.agn_tp = [], []
-        self.col_scores = {c: [] for c in COLORS}
-        self.col_tp = {c: [] for c in COLORS}
-        self.n_gt = 0
-        self.n_gt_color = Counter()
-        self.n_images = 0
-        # ponto de operação (confiança >= conf_op), como o pipeline de vídeo usa
-        self.op_tp = self.op_fp = 0
-        self.op_confusion = Counter()       # (cor real, cor prevista) nos acertos
-        self.op_found_by_size = Counter()
-        self.gt_by_size = Counter()
+        self.records = []
 
-    def add(self, gt_boxes, gt_colors, det_boxes, det_scores, det_colors):
-        self.n_images += 1
-        self.n_gt += len(gt_boxes)
-        self.n_gt_color.update(gt_colors)
-        for g in gt_boxes:
-            self.gt_by_size[size_bin(g)] += 1
+    @property
+    def n_images(self):
+        return len(self.records)
 
-        # 1) Detecção sem olhar a cor (comparável entre COCO e LISA)
-        assigned = match(det_boxes, det_scores, gt_boxes, self.iou_thr)
-        self.agn_scores.extend(det_scores)
-        self.agn_tp.extend((assigned >= 0).tolist())
-
-        # 2) Detecção + cor: AP por cor, cada cor casada só com o gabarito da mesma cor
-        for c in COLORS:
-            d_idx = [i for i, col in enumerate(det_colors) if col == c]
-            g_idx = [i for i, col in enumerate(gt_colors) if col == c]
-            sub = match([det_boxes[i] for i in d_idx], [det_scores[i] for i in d_idx],
-                        [gt_boxes[i] for i in g_idx], self.iou_thr)
-            self.col_scores[c].extend(det_scores[i] for i in d_idx)
-            self.col_tp[c].extend((sub >= 0).tolist())
-
-        # 3) Ponto de operação
-        keep = [i for i, s in enumerate(det_scores) if s >= self.conf_op]
-        op_assigned = match([det_boxes[i] for i in keep], [det_scores[i] for i in keep], gt_boxes, self.iou_thr)
-        for k, g in zip(keep, op_assigned):
-            if g >= 0:
-                self.op_tp += 1
-                self.op_confusion[(gt_colors[g], det_colors[k])] += 1
-                self.op_found_by_size[size_bin(gt_boxes[g])] += 1
-            else:
-                self.op_fp += 1
+    def add(self, gt_boxes, gt_colors, det_boxes, det_scores, det_colors, image=None):
+        self.records.append(image_record(gt_boxes, gt_colors, det_boxes, det_scores, det_colors,
+                                         self.iou_thr, self.conf_op, image))
 
     def summary(self):
-        ap_color = {c: average_precision(self.col_scores[c], self.col_tp[c], self.n_gt_color[c]) for c in COLORS}
-        valid = [v for v in ap_color.values() if not np.isnan(v)]
-        correct = sum(n for (g, p), n in self.op_confusion.items() if g == p)
-        matched = sum(self.op_confusion.values())
-        return {
-            "images": self.n_images,
-            "gt_boxes": self.n_gt,
-            "gt_by_color": dict(self.n_gt_color),
-            "ap50_detection_any_color": average_precision(self.agn_scores, self.agn_tp, self.n_gt),
-            "ap50_by_color": ap_color,
-            "map50_color": float(np.mean(valid)) if valid else float("nan"),
-            "operating_point": {
-                "conf": self.conf_op,
-                "precision": self.op_tp / (self.op_tp + self.op_fp) if self.op_tp + self.op_fp else float("nan"),
-                "recall": self.op_tp / self.n_gt if self.n_gt else float("nan"),
-                "color_accuracy_on_matched": correct / matched if matched else float("nan"),
-                "end_to_end_recall": correct / self.n_gt if self.n_gt else float("nan"),
-                "recall_by_size": {name: (self.op_found_by_size[name] / self.gt_by_size[name]
-                                          if self.gt_by_size[name] else float("nan"))
-                                   for _, _, name in SIZE_BINS},
-                "gt_by_size": {name: self.gt_by_size[name] for _, _, name in SIZE_BINS},
-                "confusion_real_x_pred": {f"{g}->{p}": n for (g, p), n in sorted(self.op_confusion.items())},
-            },
-        }
+        return summarize(self.records, self.conf_op)
