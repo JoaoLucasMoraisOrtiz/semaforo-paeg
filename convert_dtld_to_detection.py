@@ -42,15 +42,31 @@ BAYER = {'BG': cv2.COLOR_BAYER_BG2BGR, 'GB': cv2.COLOR_BAYER_GB2BGR,
          'RG': cv2.COLOR_BAYER_RG2BGR, 'GR': cv2.COLOR_BAYER_GR2BGR}
 
 
+CIDADES = ('Berlin', 'Bochum', 'Bremen', 'Dortmund', 'Duesseldorf', 'Essen', 'Frankfurt',
+           'Fulda', 'Hannover', 'Kassel', 'Koeln')
+
+
+def partes_da_cidade(image_path):
+    """Pedaço do caminho a partir da pasta da cidade, onde quer que ela esteja no caminho
+    gravado no JSON: '/scratch/.../Kassel/Kassel1/2015-.../x_k0.tiff' -> [Kassel, Kassel1, 2015-..., x_k0.tiff]."""
+    parts = [p for p in re.split(r'[\\/]', image_path) if p]
+    for i, p in enumerate(parts):
+        if p.lower() in {c.lower() for c in CIDADES}:
+            return parts[i:]
+    return parts
+
+
+def cidade_de(image_path):
+    return partes_da_cidade(image_path)[0]
+
+
 def local_path(image_path, root):
-    """'/scratch/fs2/DTLD_final/Kassel/Kassel1/.../x_k0.tiff' -> '<root>/Kassel/Kassel1/.../x_k0.tiff'."""
-    rel = image_path.split('DTLD_final/', 1)[-1]
-    return os.path.join(root, rel)
+    """Caminho no disco: <root>/<Cidade>/<Cidade1>/<sequência>/<arquivo>."""
+    return os.path.join(root, *partes_da_cidade(image_path))
 
 
 def sequence_id(image_path):
-    rel = image_path.split('DTLD_final/', 1)[-1]
-    parts = rel.split('/')
+    parts = partes_da_cidade(image_path)
     return 'dtld' + re.sub(r'[^0-9A-Za-z]+', '', parts[1] + parts[2])   # Kassel1 + 2015-05-15_14-21-35
 
 
@@ -149,19 +165,30 @@ def main():
     args = ap.parse_args()
     root, out = os.path.expanduser(args.root), os.path.expanduser(args.out)
 
-    jsons = sorted(glob.glob(os.path.join(os.path.expanduser(args.labels), '**', '*.json'), recursive=True))
-    entradas = []
-    for jf in jsons:
-        kind = 'test' if 'test' in os.path.basename(jf).lower() else 'train'
-        with open(jf) as fh:
+    # A pasta v2.0 traz um JSON por cidade, um com tudo (DTLD_all) e a divisão oficial
+    # (DTLD_train / DTLD_test). Só a divisão oficial é usada: os outros repetem as mesmas imagens.
+    jsons = {}
+    for jf in glob.glob(os.path.join(os.path.expanduser(args.labels), '**', '*.json'), recursive=True):
+        nome = os.path.basename(jf).lower()
+        if nome in ('dtld_train.json', 'dtld_test.json'):
+            jsons['test' if 'test' in nome else 'train'] = jf
+    if set(jsons) != {'train', 'test'}:
+        raise SystemExit(f"DTLD_train.json e DTLD_test.json não encontrados em {args.labels}")
+    entradas, exemplo = [], None
+    for kind in ('train', 'test'):
+        with open(jsons[kind]) as fh:
             imgs = json.load(fh)['images']
-        da_cidade = [e for e in imgs if e['image_path'].split('DTLD_final/', 1)[-1].startswith(args.cidade + '/')]
-        print(f"{os.path.basename(jf)} ({kind}): {len(imgs)} imagens no total, {len(da_cidade)} de {args.cidade}")
+        exemplo = exemplo or (imgs[0]['image_path'] if imgs else None)
+        da_cidade = [e for e in imgs if cidade_de(e['image_path']).lower() == args.cidade.lower()]
+        print(f"{os.path.basename(jsons[kind])} ({kind}): {len(imgs)} imagens no total, {len(da_cidade)} de {args.cidade}")
         entradas += [(kind, e) for e in da_cidade]
     if not entradas:
-        raise SystemExit(f"Nenhuma imagem de {args.cidade} nos JSON de {args.labels}")
+        raise SystemExit(f"Nenhuma imagem de {args.cidade}. Exemplo de caminho no JSON: {exemplo}")
     presentes = [(k, e) for k, e in entradas if os.path.exists(local_path(e['image_path'], root))]
     print(f"{len(presentes)} de {len(entradas)} imagens encontradas no disco")
+    if not presentes:
+        raise SystemExit(f"Nenhuma imagem no disco. Procurei, por exemplo, em: "
+                         f"{local_path(entradas[0][1]['image_path'], root)}")
 
     if args.bayer == 'auto':
         amostra = [e for _, e in presentes[::max(1, len(presentes) // 40)]][:40]
