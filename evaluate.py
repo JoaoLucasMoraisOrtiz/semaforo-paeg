@@ -91,8 +91,8 @@ def main():
     p.add_argument("--out", default="resultados")
     args = p.parse_args()
 
-    from ultralytics import RTDETR  # import tardio: o resto do módulo roda sem Ultralytics
-    model = RTDETR(args.model)
+    from modelos import carregar  # import tardio: o resto do módulo roda sem Ultralytics
+    model = carregar(args.model)
     names = model.names
     light_ids = [cid for cid, n in names.items() if n in LIGHT_NAMES]
     if not light_ids:

@@ -1,4 +1,4 @@
-"""Ajuste fino (fine-tuning) do RT-DETR-L pré-treinado no COCO para as cores do LISA.
+"""Ajuste fino (fine-tuning) de um detector pré-treinado no COCO (RT-DETR ou YOLO) para as cores do LISA.
 
 O modelo parte dos pesos do COCO (já sabe o que é um semáforo) e aprende a separar
 Green/Red/Yellow. A validação usa clipes inteiros fora do treino (ver o conversor), e o
@@ -7,17 +7,18 @@ teste (daySequence/nightSequence) não é usado aqui: ele só entra no evaluate.
 Exemplos:
   python train_detection.py                          # GPU 0, 20 épocas
   python train_detection.py --epochs 3 --fraction 0.1 --device cpu   # teste rápido do fluxo
+  python train_detection.py --weights yolo11l.pt --name yolo11l_960  # outra arquitetura, mesma receita
 """
 import argparse
 import os
 
-from ultralytics import RTDETR
+from modelos import carregar, familia
 
 
 def main():
-    p = argparse.ArgumentParser(description="Fine-tuning do RT-DETR no LISA")
+    p = argparse.ArgumentParser(description="Fine-tuning (RT-DETR ou YOLO) no LISA")
     p.add_argument("--data", default="data/detection_dataset/data.yaml")
-    p.add_argument("--weights", default="rtdetr-l.pt", help="Pesos iniciais (COCO); baixados na 1ª vez")
+    p.add_argument("--weights", default="rtdetr-l.pt", help="Pesos iniciais do COCO (rtdetr-l.pt, rtdetr-x.pt, yolo11l.pt...); baixados na 1ª vez")
     p.add_argument("--epochs", type=int, default=20)
     p.add_argument("--patience", type=int, default=5, help="Para se a validação não melhorar por N épocas")
     p.add_argument("--imgsz", type=int, default=640)
@@ -29,7 +30,8 @@ def main():
     p.add_argument("--seed", type=int, default=0)
     args = p.parse_args()
 
-    model = RTDETR(args.weights)
+    model = carregar(args.weights)
+    print(f"Arquitetura: {familia(args.weights)} ({args.weights})")
     model.train(
         data=args.data, epochs=args.epochs, patience=args.patience, imgsz=args.imgsz, batch=args.batch,
         device=args.device, fraction=args.fraction, name=args.name,
@@ -41,7 +43,7 @@ def main():
         # mesma classe) e a variação de matiz padrão é pequena (hsv_h=0.015), então não
         # transforma vermelho em amarelo.
     )
-    print(f"Treino finalizado. Pesos: {args.project}/{args.name}/weights/best.pt")
+    print(f"Treino finalizado. Pesos: {args.project}/{args.name}/weights/last.pt")
 
 
 if __name__ == "__main__":

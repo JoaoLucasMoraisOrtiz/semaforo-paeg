@@ -1,4 +1,4 @@
-from ultralytics import RTDETR
+from modelos import carregar
 import cv2
 import numpy as np
 from lane_detection import detect_ego_lane, LaneTracker
@@ -184,7 +184,7 @@ def main():
 
     model_path = pick_model(args.model)
     print(f"🧠 Modelo: {model_path} | dispositivo: {args.device} | imgsz: {args.imgsz}")
-    model = RTDETR(model_path)
+    model = carregar(model_path)
     names = model.names
     light_class_ids = [cid for cid, name in names.items() if name in TRAFFIC_LIGHT_CLASSES]
     if not light_class_ids:
