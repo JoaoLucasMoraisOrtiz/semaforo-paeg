@@ -1,0 +1,15 @@
+{
+  "datasets": {
+    "lisa":  "~/datasets/lisa",
+    "bosch": "~/datasets/bosch_dataset",
+    "dtld":  "~/dtld_yolo"
+  },
+  "blocos": {"lisa": 50, "bosch": 25, "dtld": 25},
+  "referencia": "rtdetrl_960_todos",
+  "padrao": {"imgsz": 960, "epochs": 20, "batch": 8, "cache": "ram", "workers": 16, "device": "0",
+             "passo_treino": {"dtld": 3}},
+  "experimentos": [
+    {"nome": "rtdetrl_960_todos", "weights": "rtdetr-l.pt"},
+    {"nome": "yolo11l_960_todos", "weights": "yolo11l.pt"}
+  ]
+}

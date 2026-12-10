@@ -28,6 +28,10 @@ def main():
     p.add_argument("--project", default="runs/detect")
     p.add_argument("--name", default="train")
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--cache", choices=["nao", "ram", "disk"], default="nao",
+                   help="ram: guarda as imagens já decodificadas na memória (treino bem mais rápido "
+                        "quando há RAM de sobra; não muda o resultado)")
+    p.add_argument("--workers", type=int, default=8, help="Processos que leem e preparam as imagens")
     args = p.parse_args()
 
     model = carregar(args.weights)
@@ -39,6 +43,7 @@ def main():
         # runs/detect (ficava runs/detect/runs/detect/train)
         project=os.path.abspath(args.project),
         exist_ok=True, seed=args.seed, deterministic=True,
+        cache=False if args.cache == "nao" else args.cache, workers=args.workers,
         # Aumentos de dados padrão mantidos: o espelhamento não muda a cor (setas viram a
         # mesma classe) e a variação de matiz padrão é pequena (hsv_h=0.015), então não
         # transforma vermelho em amarelo.

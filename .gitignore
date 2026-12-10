@@ -11,3 +11,4 @@ datasets/
 cpp_runner/build/
 .pytest_cache/
 resultados/auditoria_*/*.jpg
+resultados/fila/
