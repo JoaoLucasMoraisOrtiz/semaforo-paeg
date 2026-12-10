@@ -226,6 +226,39 @@ Dois testes finais sobre o gargalo dos semáforos pequenos, ambos com o teste de
 - O treino em 960 px com mais quadros (`--stride 2`, `d960`) foi avaliado (`avaliacao_bateria_d960*.json`), mas não
   entrou nesta tabela.
 
+### 3.4 Protocolo novo e mais dados: LISA + Bosch
+
+**Protocolo** ([`protocolo_avaliacao.md`](protocolo_avaliacao.md)): decisões saem da validação; o teste é aberto
+uma vez, para a configuração escolhida. Cada métrica sai com IC de 95% por bootstrap em blocos de quadros seguidos
+(`bootstrap.py`), e dois modelos são comparados de forma pareada, nas mesmas amostras sorteadas. O IC não cobre a
+variação de treinar de novo (os dois treinos 640 variaram 20 pontos no recall dos grandes de dia).
+
+**Dados.** O Bosch Small Traffic Lights (Califórnia, 1280×720, largura mediana dos semáforos ~8,6 px) entrou no
+treino: 3.942 imagens de treino, 993 de validação (40 trechos de 25 imagens, tirados das 7 gravações) e 8.334 de
+teste. Mesma receita do 960 só-LISA (`train960_v2`): 20 épocas, `--patience 0`, `last.pt`; 2 h 45 min na RTX 5060 Ti.
+
+**Validação** (encontrado + cor certa; B = LISA + Bosch, A = só LISA): no Bosch, 0,393 → 0,888 (IC da diferença
++0,46 a +0,53); no LISA, 0,753 → 0,819 (−0,003 a +0,146, no limite). AP50 de detecção no LISA: 0,594 → 0,804
+(+0,08 a +0,32). Decisão: LISA + Bosch passa a ser o modelo principal.
+
+**Teste** (aberto uma vez):
+
+| Conjunto | Só LISA | LISA + Bosch | Diferença (IC 95%) |
+|---|---|---|---|
+| LISA dia | 0,715 | **0,787** | +0,072 (+0,031 a +0,116) |
+| LISA noite | 0,638 | 0,635 | −0,004 (−0,023 a +0,014) |
+| Bosch | 0,132 | **0,839** | +0,707 (+0,667 a +0,745) |
+
+- O modelo só-LISA quase não funciona em outra câmera e cidade (AP50 de 0,04 no Bosch): os números medidos só no
+  LISA não valiam para semáforos em geral.
+- A noite não mudou: o Bosch é todo diurno. À noite, o modelo acha 94% dos semáforos grandes e 30% dos pequenos.
+- Os semáforos pequenos pioraram um pouco nos três conjuntos (−0,040, −0,046, −0,027), cada um no limite do IC:
+  um padrão consistente, ainda sem causa conhecida.
+- **Recortes no modelo novo** (validação do LISA): com o limiar de confiança em 0,15, o modelo sem recortes empata com
+  os recortes (recall 0,862 contra 0,866; precisão 0,725 contra 0,714). Recortes descartados; limiar entre 0,15 e 0,2.
+
+**Próximo passo:** DriveU (DTLD, ~40 mil imagens de 11 cidades) e comparação de arquiteturas com `fila.py`.
+
 ## 4. Seleção do TARGET
 
 ### Diagnóstico no vídeo de demonstração
@@ -309,6 +342,8 @@ Por vídeo, a cobertura vai de 12% / 17% (A, dia / noite) a 24% / 41% (B) e 60% 
 
 ## 5. Limitações conhecidas
 
+- As comparações das seções 3.2 e 3.3 (640, 960, 1280, recortes) foram feitas no teste, porque a validação de 5 clipes
+  era pequena demais para decidir. A partir da seção 3.4, as decisões saem da validação.
 - O LISA é de San Diego (EUA), com semáforos horizontais e verticais americanos; o vídeo da demo é de outro
   lugar e em condição muito pior (noite e chuva). O teste do LISA mede o detector; o vídeo mostra o sistema
   numa condição difícil, sem gabarito além da conferência manual.

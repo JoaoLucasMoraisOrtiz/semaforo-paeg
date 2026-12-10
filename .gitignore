@@ -12,3 +12,5 @@ cpp_runner/build/
 .pytest_cache/
 resultados/auditoria_*/*.jpg
 resultados/fila/
+# resultado por imagem (vários MB; refeito pelo evaluate.py)
+resultados/registros_*.json.gz

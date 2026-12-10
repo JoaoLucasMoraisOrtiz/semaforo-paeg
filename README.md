@@ -18,7 +18,7 @@ Diferente de abordagens clássicas de classificação (que apenas dizem a cor de
 
 ## Resultados em resumo (dez/2026)
 
-Medidos nas sequências oficiais de teste do LISA (2.491 imagens de dia, 3.594 de noite), com gabarito.
+Medidos nas sequências oficiais de teste do LISA (2.491 imagens de dia, 3.594 de noite) e no teste do Bosch (8.334 imagens), com gabarito.
 "Ponta a ponta" = semáforos encontrados **e** com a cor certa. Detalhes e metodologia: [`docs/avaliacao.md`](docs/avaliacao.md).
 
 | Configuração | Ponta a ponta, dia / noite | Tempo por imagem |
@@ -27,9 +27,11 @@ Medidos nas sequências oficiais de teste do LISA (2.491 imagens de dia, 3.594 d
 | RT-DETR-L ajustado no LISA, 640 px | 67–69% / 60–68% | 32 ms (RTX 5060 Ti) · 470 ms (CPU, OpenVINO FP32) |
 | RT-DETR-L ajustado no LISA, 960 px | 72% / 64% | 44 ms (RTX 5060 Ti) |
 | RT-DETR-L ajustado no LISA, 960 px + recortes ampliados (`--tiles 2`) | 76% / 73% | 216 ms (RTX 5060 Ti) |
+| **RT-DETR-L ajustado em LISA + Bosch, 960 px** (modelo atual) | **79% / 64%** · Bosch: **84%** | — |
 
 - A cor dada pelo modelo está certa em 99,8% dos semáforos encontrados.
-- O gargalo são semáforos minúsculos à noite (10–16 px). Treinar com imagem maior (960 ou 1280 px) não os melhora; recortes ampliados na inferência sim (32% → 47% à noite), ao custo de ~5× o tempo.
+- Mais dados renderam mais que ajustes: juntar o Bosch Small Traffic Lights ao treino deu +7 pontos de dia (intervalo de confiança de 95%: +3 a +12) e levou o acerto no teste do Bosch de 13% para 84%. O modelo só-LISA quase não funcionava fora do LISA. A noite ficou igual (o Bosch é todo diurno).
+- O gargalo são semáforos minúsculos à noite (10–16 px). Treinar com imagem maior (960 ou 1280 px) não os melhora. No modelo só-LISA, recortes ampliados na inferência ajudaram (32% → 47% à noite); no modelo LISA + Bosch, baixar o limiar de confiança para 0,15 dá o mesmo recall e a mesma precisão sem custo, então os recortes foram descartados.
 - Em CPU, OpenVINO FP32 mantém o acerto e é 35% mais rápido que o PyTorch; o INT8 perde ~30% de detecção.
 - O sistema completo (detecção, rastreamento, faixa e alvo) roda a ~25 quadros por segundo numa GPU T4.
 
@@ -51,9 +53,15 @@ O projeto foi desenvolvido como parte de um estudo prático sobre **Transformers
 ## 📂 Estrutura do Projeto
 
 ```text
-├── convert_lisa_to_detection.py  # Script de ETL: Converte anotações do LISA para .txt (YOLO format)
-├── train_detection.py            # Script de configuração e treinamento do modelo
-├── run_video_detection.py        # Script de inferência (aplica o modelo em vídeos)
+├── convert_lisa_to_detection.py  # LISA -> formato YOLO, dividido por clipe
+├── convert_bosch_to_detection.py # Bosch Small Traffic Lights -> mesmo formato
+├── convert_dtld_to_detection.py  # DriveU (DTLD) -> mesmo formato, uma cidade por vez
+├── train_detection.py            # Treino (RT-DETR ou YOLO, via modelos.py)
+├── evaluate.py, eval_metrics.py  # Avaliação com gabarito, com IC 95%
+├── bootstrap.py                  # IC e comparação pareada entre modelos
+├── fila.py                       # Fila automática de experimentos
+├── run_video_detection.py        # Sistema completo em vídeo (detecção, rastreamento, faixa, alvo)
+├── docs/                         # Avaliação, protocolo e roteiro de execução
 ├── requirements.txt              # Dependências do projeto
 └── README.md                     # Documentação
 ```
@@ -153,4 +161,18 @@ Metodologia completa e resultados: [`docs/avaliacao.md`](docs/avaliacao.md). Pas
 | `run_video_detection.py` | **alterado** | `--lane-memory`, `--target-ref` (faixa, centro da imagem ou faixa com centro como reserva) e `--audit-every` (quadros + CSV para conferir o TARGET à mão). |
 | `color_hsv.py` | **novo** | Cor por HSV separada do script de vídeo (mesmo resultado, verificado), para ser usada também na avaliação. |
 | `resumir_conferencia.py` | **novo** | Precisão e cobertura do TARGET a partir da conferência manual. |
-| `tests/` | **novo** | Testes das métricas, da cor e da memória da faixa (`python -m pytest tests`). |
+| `tests/` | **novo** | Testes das métricas, da cor, da memória da faixa, dos recortes e do bootstrap (`python -m pytest tests`). |
+
+### Rodada de dezembro, parte 3: protocolo, mais dados e escala
+
+Decisões passam a sair da validação, e o teste é aberto uma vez no fim ([`docs/protocolo_avaliacao.md`](docs/protocolo_avaliacao.md)).
+Resultados e leitura: [`docs/avaliacao.md`](docs/avaliacao.md), seção 3.4.
+
+| Arquivo | O que faz |
+|---|---|
+| `bootstrap.py` | Intervalo de confiança de 95% de cada métrica por bootstrap em blocos de quadros seguidos; com dois arquivos, comparação pareada e veredito. `evaluate.py` já sai com o IC e salva `resultados/registros_<nome>.json.gz` (o resultado de cada imagem). |
+| `tiling.py` | Recortes ampliados na inferência (`evaluate.py --tiles 2`). |
+| `convert_bosch_to_detection.py` | Bosch Small Traffic Lights no mesmo formato do LISA; validação por trechos de todas as gravações; gera `data_lisa_bosch.yaml`. |
+| `convert_dtld_to_detection.py`, `baixar_dtld.sh` | DriveU (DTLD, 11 cidades alemãs): converte uma cidade por vez (cores do sensor escolhidas e conferidas automaticamente, só semáforos de veículo de frente, JPG de 8 bits) e apaga os originais, para caber no disco. |
+| `modelos.py` | Treino, avaliação e vídeo aceitam RT-DETR (L, X) e YOLO com a mesma receita. |
+| `fila.py`, `fila_exemplo.json` | Fila de experimentos: espera a GPU, treina (ou retoma), avalia nas validações de LISA, Bosch e DriveU, compara com a referência e escreve `resultados/resumo_<nome>.md`. |

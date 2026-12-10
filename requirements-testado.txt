@@ -1,6 +1,6 @@
 # Versões exatas usadas nas medições de benchmark (13/10/2026, Python 3.13.12, CPU).
 # requirements.txt traz as versões mínimas; este arquivo reproduz o ambiente testado.
-ultralytics==8.4.75
+ultralytics==8.4.225
 torch==2.11.0
 torchvision==0.26.0
 opencv-python==4.13.0.92
