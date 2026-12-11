@@ -43,12 +43,20 @@ def rodar(cmd, simular, log=None):
 def gpu_livre(device, limite_mb=1000):
     """True se nenhum processo de OUTRO usuário ocupa mais que limite_mb na GPU."""
     try:
-        out = subprocess.run(["nvidia-smi", "-i", str(device), "--query-compute-apps=pid,used_memory",
-                              "--format=csv,noheader,nounits"], stdout=subprocess.PIPE, text=True).stdout
+        r = subprocess.run(["nvidia-smi", "-i", str(device), "--query-compute-apps=pid,used_memory",
+                            "--format=csv,noheader,nounits"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                           text=True)
     except FileNotFoundError:
         return True
-    for linha in out.strip().splitlines():
-        pid, mem = [x.strip() for x in linha.split(",")]
+    if r.returncode != 0:
+        # o driver não responde (GPU travada ou fora do ar): esperar não resolve, precisa do administrador
+        raise SystemExit("A GPU não responde ao nvidia-smi:\n" + r.stdout.strip() +
+                         "\nPeça a quem administra o servidor para reiniciar o driver ou a máquina.")
+    for linha in r.stdout.strip().splitlines():
+        partes = [x.strip() for x in linha.split(",")]
+        if len(partes) != 2:
+            continue
+        pid, mem = partes
         try:
             dono = subprocess.run(["ps", "-o", "user=", "-p", pid], stdout=subprocess.PIPE, text=True).stdout.strip()
         except Exception:
@@ -79,6 +87,7 @@ def montar_yaml(nomes, datasets, destino, passos=None):
     """data.yaml que junta o treino e a validação de vários datasets. Com passos[dataset] > 1,
     o treino daquele dataset vira uma lista com 1 a cada N quadros por sequência."""
     passos = passos or {}
+    os.makedirs(os.path.dirname(destino), exist_ok=True)   # antes da lista do passo, que vai na mesma pasta
     treino = []
     for n in nomes:
         pasta = f"{datasets[n]}/train/images"
